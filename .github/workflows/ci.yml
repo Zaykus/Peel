@@ -31,7 +31,7 @@ jobs:
         shell: pwsh
         run: dotnet build Peel.csproj -c Release --no-restore
 
-      - name: Run Automated Reliability & Safety Tests (16 tests)
+      - name: Run Automated Reliability & Safety Tests (17 tests)
         shell: pwsh
         run: dotnet run --project Tests\Peel.Tests\Peel.Tests.csproj -c Release
 

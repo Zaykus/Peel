@@ -20,6 +20,11 @@ public sealed class AppSettings
     public CornerStyle CornerStyle { get; set; } = CornerStyle.Rounded;
     public BorderContrast BorderContrast { get; set; } = BorderContrast.Standard;
     public int FontScalePercent { get; set; } = 100;
+
+    // Auto-Updater
+    public bool AutoCheckUpdates { get; set; } = true;
+    public string? SkippedUpdateVersion { get; set; }
+    public DateTime? LastUpdateCheckUtc { get; set; }
     public string DefaultOutputRoot { get; set; } = GetSensibleDefaultOutputRoot();
     public string? PreferredOverflowDrive { get; set; }
     public bool CreateSubfolder { get; set; } = true;

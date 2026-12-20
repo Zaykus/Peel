@@ -2,6 +2,17 @@
 
 All notable changes to **Peel** are documented in this file.
 
+## [v2.4.0] - 2026-12-20
+
+### Highlights
+- **Built-In Auto-Updater & New Version Detector (`Core/UpdateChecker.cs`, `UI/UpdateDialog.xaml`):** Silently checks GitHub Releases on startup (configurable in *Tools & Settings*) without delaying app launch, lighting up a crisp **`Update vX.Y.Z`** pill in the title bar and showing a non-blocking toast when a newer version ships.
+- **Smart Install-Mode Matching:** Automatically detects whether you're running the **Windows Setup Installer**, **Portable Standalone**, or **Portable Slim** build and downloads the matching release binary — plus supports silent in-place Setup upgrades and safe PID-synchronized portable self-replacement with automatic relaunch.
+- **Cryptographic SHA-256 Verification:** Downloads `SHA256SUMS.txt` from the release and verifies the downloaded binary's SHA-256 hash before executing a single byte (automatically rejecting and deleting tampered or corrupted downloads).
+- **Skip Version & Manual Check:** Review release notes inside a dynamic-themed **Software Update** dialog (matches all 8 themes including Crisp Daylight), click *Skip This Version* to silence alerts for a release, or check anytime via `_Tools → Check for Updates...` or *Tools & Settings*.
+
+### Verification
+- Expanded automated reliability suite to **17 tests** (adding SemVer comparison, GitHub Releases asset auto-selection across all 3 install modes, and SHA-256 valid + tamper-rejection tests).
+
 ## [v2.3.0] - 2026-12-20
 
 ### Highlights

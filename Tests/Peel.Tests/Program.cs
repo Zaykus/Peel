@@ -82,6 +82,7 @@ internal static class Program
             await RunTest("14. HashCalculator (CRC32/MD5/SHA-1/256/512) & DPAPI PasswordStore encryption", () => TestHashAndVaultAsync(tempRoot));
             await RunTest("15. ArchiveCreator (built-in ZIP + 7-Zip AES-256 encrypted split volumes)", () => TestArchiveCreatorAsync(tempRoot));
             await RunTest("16. ThemeManager (8 palettes, 8 accents, Appearance settings round-trip)", () => TestThemesPersistence(tempRoot));
+            await RunTest("17. UpdateChecker (SemVer, install-mode asset matching, SHA-256 tamper rejection)", () => TestUpdateCheckerAsync(tempRoot));
         }
         finally
         {
@@ -679,6 +680,62 @@ internal static class Program
             && loaded.UiDensity == UiDensity.Compact && loaded.CornerStyle == CornerStyle.Sharp
             && loaded.BorderContrast == BorderContrast.High && loaded.FontScalePercent == 110,
             "Appearance settings did not round-trip cleanly");
+    }
+
+    private static async Task TestUpdateCheckerAsync(string tempRoot)
+    {
+        // 1. SemVer comparisons (including double-digit & prerelease)
+        Assert(UpdateChecker.CompareVersions("v2.4.0", "2.3.0") > 0, "Expected 2.4.0 > 2.3.0");
+        Assert(UpdateChecker.CompareVersions("v10.0.0", "2.9.9") > 0, "Expected 10.0.0 > 2.9.9");
+        Assert(UpdateChecker.CompareVersions("2.4.0", "2.4.0-rc1") > 0, "Expected stable 2.4.0 > prerelease 2.4.0-rc1");
+        Assert(UpdateChecker.CompareVersions("2.4.0", "v2.4.0") == 0, "Expected equal versions");
+        Assert(UpdateChecker.CompareVersions("2.3.0", "2.4.0") < 0, "Expected older version < 0");
+
+        // 2. GitHub Release JSON parsing & smart install-mode asset selection
+        string sampleJson = """
+        {
+          "tag_name": "v2.5.0",
+          "name": "Peel v2.5.0",
+          "body": "### Highlights\n- Faster peeling",
+          "html_url": "https://github.com/Zaykus/Peel/releases/tag/v2.5.0",
+          "published_at": "2026-12-20T18:00:00Z",
+          "prerelease": false,
+          "assets": [
+            { "name": "Peel-Setup-v2.5.0-win-x64.exe", "browser_download_url": "https://example/setup.exe", "size": 66000000 },
+            { "name": "Peel-v2.5.0-win-x64-standalone.exe", "browser_download_url": "https://example/standalone.exe", "size": 70000000 },
+            { "name": "Peel-v2.5.0-win-x64.exe", "browser_download_url": "https://example/slim.exe", "size": 4900000 },
+            { "name": "SHA256SUMS.txt", "browser_download_url": "https://example/SHA256SUMS.txt", "size": 300 }
+          ]
+        }
+        """;
+
+        var relSetup = UpdateChecker.ParseGitHubReleaseJson(sampleJson, PeelInstallMode.Installer);
+        Assert(relSetup.RecommendedAsset?.Name == "Peel-Setup-v2.5.0-win-x64.exe", "Installer mode did not select Setup exe");
+        Assert(relSetup.ChecksumManifestAsset?.Name == "SHA256SUMS.txt", "Missing SHA256SUMS.txt manifest asset");
+
+        var relStandalone = UpdateChecker.ParseGitHubReleaseJson(sampleJson, PeelInstallMode.PortableStandalone);
+        Assert(relStandalone.RecommendedAsset?.Name == "Peel-v2.5.0-win-x64-standalone.exe", "Standalone mode did not select standalone exe");
+
+        var relSlim = UpdateChecker.ParseGitHubReleaseJson(sampleJson, PeelInstallMode.PortableSlim);
+        Assert(relSlim.RecommendedAsset?.Name == "Peel-v2.5.0-win-x64.exe", "Slim mode did not select slim exe");
+
+        // 3. SHA-256 verification passes on valid file & rejects + deletes tampered file!
+        string goodFile = Path.Combine(tempRoot, "Peel-Setup-v2.5.0-win-x64.exe");
+        await File.WriteAllBytesAsync(goodFile, System.Text.Encoding.UTF8.GetBytes("verified-peel-binary-payload"));
+        string goodHash = UpdateChecker.ComputeFileSha256(goodFile);
+        string manifest = $"{goodHash}  Peel-Setup-v2.5.0-win-x64.exe\r\n";
+
+        UpdateChecker.VerifyDownloadedFileHash(goodFile, "Peel-Setup-v2.5.0-win-x64.exe", manifest);
+        Assert(File.Exists(goodFile), "Valid verified file should remain on disk");
+
+        // Tamper 1 byte -> MUST throw InvalidDataException AND delete tampered file!
+        string badFile = Path.Combine(tempRoot, "tampered.exe");
+        await File.WriteAllBytesAsync(badFile, System.Text.Encoding.UTF8.GetBytes("TAMPERED-peel-binary-payload"));
+        bool threw = false;
+        try { UpdateChecker.VerifyDownloadedFileHash(badFile, "Peel-Setup-v2.5.0-win-x64.exe", manifest); }
+        catch (InvalidDataException) { threw = true; }
+        Assert(threw, "Tampered update file did NOT throw InvalidDataException!");
+        Assert(!File.Exists(badFile), "Tampered update file was NOT deleted!");
     }
 
     private static void Run7z(string exe, string args)

@@ -64,6 +64,7 @@ public partial class MainWindow : Window
     private readonly List<LaunchPayload> _pendingIpcPayloads = new();
 
     private AppSettings _settings = new();
+    private UpdateCheckResult? _availableUpdate;
     private ArchiveInfo? _currentArchive;
     private ArchiveInfo? _virtualArchive;
     private string _virtualSubPath = "";
@@ -146,6 +147,9 @@ public partial class MainWindow : Window
         {
             await InitializeHomeBrowserStartupAsync();
         }
+
+        if (_settings.AutoCheckUpdates)
+            _ = CheckForUpdatesSilentOnStartupAsync();
     }
 
     private void LoadAndApplySettings()
@@ -160,11 +164,13 @@ public partial class MainWindow : Window
         DoubleClickModeCombo.SelectedIndex = (int)_settings.ArchiveDoubleClickAction;
         FileManagerCombo.SelectedIndex = (int)_settings.PreferredFileManager;
         AutoTryVaultCheck.IsChecked = _settings.AutoTryPasswordVault;
+        AutoCheckUpdatesToggle.IsChecked = _settings.AutoCheckUpdates;
         ConsoleDrawer.Visibility = _settings.ConsoleVisible ? Visibility.Visible : Visibility.Collapsed;
         ThemeManager.Apply(_settings);
         RefreshAppearanceStudioUi();
         RefreshFileManagerStatus();
         RefreshPasswordVaultUi();
+        RefreshUpdateSettingsUi();
 
         // Restore window size/position clamped safely to virtual screen bounds
         Width = Math.Clamp(_settings.WindowWidth, MinWidth, SystemParameters.VirtualScreenWidth);
@@ -194,6 +200,7 @@ public partial class MainWindow : Window
         _settings.PreferredFileManager = (PreferredFileManager)Math.Clamp(FileManagerCombo.SelectedIndex, 0, 2);
         _settings.ArchiveDoubleClickAction = (ArchiveDoubleClickAction)Math.Clamp(DoubleClickModeCombo.SelectedIndex, 0, 1);
         _settings.AutoTryPasswordVault = AutoTryVaultCheck.IsChecked == true;
+        _settings.AutoCheckUpdates = AutoCheckUpdatesToggle.IsChecked == true;
         if (!string.IsNullOrWhiteSpace(QueueDestBox.Text))
             _settings.DefaultOutputRoot = QueueDestBox.Text.Trim();
         _settings.PreferredOverflowDrive = GetSelectedOverflowDrive();
@@ -1778,6 +1785,139 @@ public partial class MainWindow : Window
         _settings.BorderContrast = BorderContrast.Standard;
         _settings.FontScalePercent = 100;
         ApplyAndSaveAppearance("Reset to AMOLED Pure Black defaults");
+    }
+
+    // ==================== AUTO-UPDATER & NEW VERSION DETECTOR ====================
+
+    private void RefreshUpdateSettingsUi()
+    {
+        string cur = UpdateChecker.GetCurrentVersionString();
+        var mode = UpdateChecker.DetectInstallMode();
+        UpdateVersionPillText.Text = $"v{cur}";
+        UpdateInstallModeText.Text = $"Install mode: {UpdateChecker.FormatInstallMode(mode)}";
+
+        if (_availableUpdate is { IsUpdateAvailable: true, LatestRelease: not null })
+        {
+            UpdateStatusSummaryText.Text = $"New version available: {_availableUpdate.LatestRelease.TagName} (installed: v{cur}). Click Update to download & verify SHA-256.";
+        }
+        else if (_settings.LastUpdateCheckUtc.HasValue)
+        {
+            UpdateStatusSummaryText.Text = $"Up to date (v{cur}) · Last checked {_settings.LastUpdateCheckUtc.Value.ToLocalTime():yyyy-MM-dd HH:mm}";
+        }
+    }
+
+    private async Task CheckForUpdatesSilentOnStartupAsync()
+    {
+        try
+        {
+            await Task.Delay(2500);
+            var res = await UpdateChecker.CheckForUpdateAsync(CancellationToken.None);
+            if (!string.IsNullOrEmpty(res.ErrorMessage)) return;
+
+            _settings.LastUpdateCheckUtc = DateTime.UtcNow;
+            SaveSettingsNow();
+
+            if (res.IsUpdateAvailable && res.LatestRelease != null)
+            {
+                _availableUpdate = res;
+                bool skipped = string.Equals(_settings.SkippedUpdateVersion, res.LatestRelease.VersionText, StringComparison.OrdinalIgnoreCase);
+                await Dispatcher.InvokeAsync(() =>
+                {
+                    RefreshUpdateSettingsUi();
+                    if (!skipped)
+                    {
+                        TitleUpdateText.Text = $"Update {res.LatestRelease.TagName}";
+                        TitleUpdateBtn.Visibility = Visibility.Visible;
+                        ShowToast($"Peel {res.LatestRelease.TagName} is available — click Update in the title bar.", DialogTone.Success);
+                    }
+                });
+            }
+            else
+            {
+                await Dispatcher.InvokeAsync(RefreshUpdateSettingsUi);
+            }
+        }
+        catch { }
+    }
+
+    private async void CheckUpdatesNow_Click(object sender, RoutedEventArgs e)
+    {
+        CheckUpdatesNowBtn.IsEnabled = false;
+        CheckUpdatesBtnText.Text = "Checking...";
+        UpdateStatusSummaryText.Text = "Checking GitHub Releases for a new version...";
+
+        try
+        {
+            var res = await UpdateChecker.CheckForUpdateAsync(CancellationToken.None);
+            if (!string.IsNullOrEmpty(res.ErrorMessage))
+            {
+                UpdateStatusSummaryText.Text = res.ErrorMessage;
+                ShowToast(res.ErrorMessage, DialogTone.Warning);
+                return;
+            }
+
+            _settings.LastUpdateCheckUtc = DateTime.UtcNow;
+            SaveSettingsNow();
+
+            if (res.IsUpdateAvailable && res.LatestRelease != null)
+            {
+                _availableUpdate = res;
+                TitleUpdateText.Text = $"Update {res.LatestRelease.TagName}";
+                TitleUpdateBtn.Visibility = Visibility.Visible;
+                RefreshUpdateSettingsUi();
+                ShowUpdateDialogFor(res);
+            }
+            else
+            {
+                _availableUpdate = null;
+                TitleUpdateBtn.Visibility = Visibility.Collapsed;
+                RefreshUpdateSettingsUi();
+                ShowToast($"Peel v{res.CurrentVersion} is up to date!", DialogTone.Success);
+            }
+        }
+        finally
+        {
+            CheckUpdatesNowBtn.IsEnabled = true;
+            CheckUpdatesBtnText.Text = "Check for Updates Now";
+        }
+    }
+
+    private void OpenAvailableUpdate_Click(object sender, RoutedEventArgs e)
+    {
+        if (_availableUpdate is { IsUpdateAvailable: true, LatestRelease: not null })
+            ShowUpdateDialogFor(_availableUpdate);
+        else
+            CheckUpdatesNow_Click(sender, e);
+    }
+
+    private void ShowUpdateDialogFor(UpdateCheckResult res)
+    {
+        bool isDark = !ThemeManager.GetTheme(_settings.ThemeId).IsLight;
+        var dlg = new UpdateDialog(res, isDark) { Owner = this };
+        dlg.ShowDialog();
+
+        if (dlg.SkippedVersion && res.LatestRelease != null)
+        {
+            _settings.SkippedUpdateVersion = res.LatestRelease.VersionText;
+            TitleUpdateBtn.Visibility = Visibility.Collapsed;
+            SaveSettingsNow();
+            ShowToast($"Skipped Peel {res.LatestRelease.TagName}");
+        }
+        else if (dlg.UpdateAppliedAndRestarting)
+        {
+            SaveSettingsNow();
+            Application.Current.Shutdown();
+        }
+    }
+
+    private void AutoCheckUpdatesToggle_Changed(object sender, RoutedEventArgs e)
+    {
+        if (IsLoaded) SaveSettingsNow();
+    }
+
+    private void OpenGitHubReleases_Click(object sender, RoutedEventArgs e)
+    {
+        Process.Start(new ProcessStartInfo(UpdateChecker.ReleasesPageUrl) { UseShellExecute = true });
     }
 
     private void RefreshFileManagerStatus()

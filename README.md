@@ -55,6 +55,7 @@ All builds bundle RARLAB's EV-signed `UnRAR64.dll` and a native `.zip` engine (7
 - **Checksum Calculator (`Ctrl+H`):** Single-pass **CRC32, MD5, SHA-1, SHA-256, and SHA-512** with live paste-to-verify (`MATCH` / `MISMATCH`).
 - **Encrypted Password Vault (Windows DPAPI):** Stores frequently used passwords encrypted to your Windows account and auto-unlocks encrypted archives silently.
 - **Companion RustyFiles Integration:** Auto-detects the open-source [RustyFiles](https://github.com/gelenmedya/rustyfiles) file manager (MIT License) for opening output folders, jumping to recent RustyFiles directories, and `DirectLook` previews — with seamless fallback to Windows Explorer.
+- **Auto-Updater & New Version Detector:** Silently checks GitHub Releases on startup, lights up an **Update** pill in the title bar, auto-matches your install type (Windows Setup / Portable Standalone / Slim), verifies **SHA-256** against `SHA256SUMS.txt` before installing, and relaunches Peel automatically.
 - **Themes & Style Studio:** Live zero-restart switching across **8 themes** (*AMOLED Pure Black*, *Midnight Slate*, *Tokyo Night*, *Catppuccin Mocha*, *Nord Polar*, *Dracula Velvet*, *Carbon Amber*, and *Crisp Daylight* light mode), **8 accent colors**, **UI Density**, **Corner Radius**, **Border Contrast**, and **Text Scale** (`90%–120%`).
 - **Archive Explorer & Live Mission Control:** Two-tone folder/filename paths, debounced search, master select-all, 4-stage pipeline stepper, Windows Taskbar progress overlay, sleep prevention, post-completion actions, and HKCU right-click menu (no admin required).
 
@@ -76,7 +77,7 @@ All builds bundle RARLAB's EV-signed `UnRAR64.dll` and a native `.zip` engine (7
 Requires **.NET 8 SDK** (or newer) on Windows x64:
 
 ```powershell
-# Run the 16-test automated reliability & safety suite
+# Run the 17-test automated reliability & safety suite
 dotnet run --project Tests\Peel.Tests\Peel.Tests.csproj -c Release
 
 # Build slim portable .exe (uses installed .NET 8 Desktop Runtime)
@@ -91,8 +92,8 @@ iscc installer\Peel.iss
 
 ## Releases & CI
 
-- **CI (`ci.yml`):** Automatically compiles and runs all 16 automated tests on every push and pull request to `main`.
-- **Auto-Release (`release.yml`):** Pushing any version tag (`git tag v2.3.0 && git push origin v2.3.0`) or triggering manually runs the full test suite, builds the **Inno Setup Windows Installer** plus slim & standalone portable `.exe` binaries, generates `SHA256SUMS.txt`, extracts the matching section from [CHANGELOG.md](CHANGELOG.md), and publishes the GitHub Release.
+- **CI (`ci.yml`):** Automatically compiles and runs all 17 automated tests on every push and pull request to `main`.
+- **Auto-Release (`release.yml`):** Pushing any version tag (`git tag v2.4.0 && git push origin v2.4.0`) or triggering manually runs the full test suite, builds the **Inno Setup Windows Installer** plus slim & standalone portable `.exe` binaries, generates `SHA256SUMS.txt`, extracts the matching section from [CHANGELOG.md](CHANGELOG.md), and publishes the GitHub Release.
 
 ## License & Third-Party Notices
 

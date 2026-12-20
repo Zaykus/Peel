@@ -30,10 +30,10 @@
     <SolidColorBrush x:Key="BorderStrongBrush" Color="#3F3F48" />
 
     <SolidColorBrush x:Key="PureWhiteBrush" Color="#FFFFFF" />
-    <SolidColorBrush x:Key="TextPrimaryBrush" Color="#F1F1F4" />
-    <SolidColorBrush x:Key="TextSecondaryBrush" Color="#A1A1AA" />
-    <SolidColorBrush x:Key="TextMutedBrush" Color="#878792" />
-    <SolidColorBrush x:Key="TextPlaceholderBrush" Color="#6E6E7A" />
+    <SolidColorBrush x:Key="TextPrimaryBrush" Color="#F3F3F6" />
+    <SolidColorBrush x:Key="TextSecondaryBrush" Color="#B8B8C2" />
+    <SolidColorBrush x:Key="TextMutedBrush" Color="#9E9EAA" />
+    <SolidColorBrush x:Key="TextPlaceholderBrush" Color="#868694" />
 
     <SolidColorBrush x:Key="AccentBrush" Color="#FFFFFF" />
     <SolidColorBrush x:Key="AccentHoverBrush" Color="#E4E4E7" />
@@ -284,7 +284,7 @@
                             <Setter Property="Foreground" Value="{DynamicResource PureWhiteBrush}" />
                         </Trigger>
                         <Trigger Property="IsEnabled" Value="False">
-                            <Setter Property="Opacity" Value="0.38" />
+                            <Setter Property="Opacity" Value="0.45" />
                         </Trigger>
                     </ControlTemplate.Triggers>
                 </ControlTemplate>
@@ -604,7 +604,7 @@
                             <Setter TargetName="Track" Property="BorderBrush" Value="{DynamicResource AccentBrush}" />
                         </Trigger>
                         <Trigger Property="IsEnabled" Value="False">
-                            <Setter Property="Opacity" Value="0.38" />
+                            <Setter Property="Opacity" Value="0.45" />
                         </Trigger>
                     </ControlTemplate.Triggers>
                 </ControlTemplate>
@@ -639,7 +639,7 @@
                             <Setter TargetName="Track" Property="BorderBrush" Value="#F59E0B" />
                         </Trigger>
                         <Trigger Property="IsEnabled" Value="False">
-                            <Setter Property="Opacity" Value="0.38" />
+                            <Setter Property="Opacity" Value="0.45" />
                         </Trigger>
                     </ControlTemplate.Triggers>
                 </ControlTemplate>

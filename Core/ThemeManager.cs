@@ -89,114 +89,114 @@ public static class ThemeManager
         {
             Id = "amoled",
             Name = "AMOLED Pure Black",
-            Description = "True #000000 OLED canvas & pure white contrast",
+            Description = "True #000000 OLED dark",
             WindowBg = "#000000", SidebarBg = "#050506",
             Surface0 = "#050506", Surface1 = "#0B0B0D", Surface2 = "#121216", Surface3 = "#1A1A1F", PopupBg = "#0A0A0E",
-            BorderHairline = "#1C1C21", BorderSubtle = "#27272E", BorderStrong = "#3F3F48",
-            TextPrimary = "#F1F1F4", TextStrong = "#FFFFFF", TextSecondary = "#A1A1AA", TextMuted = "#878792", TextPlaceholder = "#6E6E7A",
+            BorderHairline = "#1E1E24", BorderSubtle = "#2B2B33", BorderStrong = "#454552",
+            TextPrimary = "#F3F3F6", TextStrong = "#FFFFFF", TextSecondary = "#B8B8C2", TextMuted = "#9E9EAA", TextPlaceholder = "#868694",
             Accent = "#FFFFFF", AccentHover = "#E4E4E7", AccentForeground = "#000000",
             NavActiveBg = "#16161C", NavHoverBg = "#111115", RowHoverBg = "#101015", RowSelectedBg = "#1D1D25",
-            GridHeaderBg = "#0B0B0E", GridLine = "#15151A",
-            BtnTop = "#1C1C21", BtnBottom = "#111114", BtnHoverTop = "#28282F", BtnHoverBottom = "#18181D", ScrollThumb = "#27272F"
+            GridHeaderBg = "#0B0B0E", GridLine = "#16161C",
+            BtnTop = "#1C1C21", BtnBottom = "#111114", BtnHoverTop = "#28282F", BtnHoverBottom = "#18181D", ScrollThumb = "#2E2E38"
         },
         new()
         {
             Id = "midnight",
             Name = "Midnight Slate",
-            Description = "Deep charcoal-navy inspired by Linear & GitHub Dark",
+            Description = "Deep charcoal navy",
             WindowBg = "#0B0E14", SidebarBg = "#0F131B",
             Surface0 = "#0E1219", Surface1 = "#141923", Surface2 = "#1B2230", Surface3 = "#232B3C", PopupBg = "#121722",
-            BorderHairline = "#1F2736", BorderSubtle = "#2C364A", BorderStrong = "#465573",
-            TextPrimary = "#E6EDF3", TextStrong = "#FFFFFF", TextSecondary = "#9AA7B8", TextMuted = "#7D8B9E", TextPlaceholder = "#5E6B7E",
+            BorderHairline = "#212A3A", BorderSubtle = "#2F3A4F", BorderStrong = "#4A5A78",
+            TextPrimary = "#EDF2F7", TextStrong = "#FFFFFF", TextSecondary = "#B0BCD0", TextMuted = "#94A3B8", TextPlaceholder = "#7C8BA1",
             Accent = "#60A5FA", AccentHover = "#93C5FD", AccentForeground = "#07101E",
             NavActiveBg = "#1A2232", NavHoverBg = "#151B27", RowHoverBg = "#141B26", RowSelectedBg = "#1F2A3E",
             GridHeaderBg = "#121720", GridLine = "#1A2130",
-            BtnTop = "#1F2738", BtnBottom = "#161C29", BtnHoverTop = "#2A354C", BtnHoverBottom = "#1E2638", ScrollThumb = "#2E3A50"
+            BtnTop = "#1F2738", BtnBottom = "#161C29", BtnHoverTop = "#2A354C", BtnHoverBottom = "#1E2638", ScrollThumb = "#33415A"
         },
         new()
         {
             Id = "tokyo",
             Name = "Tokyo Night",
-            Description = "Deep indigo storm with electric periwinkle highlights",
+            Description = "Indigo storm & periwinkle",
             WindowBg = "#13141C", SidebarBg = "#161722",
             Surface0 = "#151621", Surface1 = "#1B1D2B", Surface2 = "#232638", Surface3 = "#2C3047", PopupBg = "#181A26",
-            BorderHairline = "#262A3E", BorderSubtle = "#333852", BorderStrong = "#4E567B",
-            TextPrimary = "#C0CAF5", TextStrong = "#EDF1FF", TextSecondary = "#9AA5CE", TextMuted = "#7A84A8", TextPlaceholder = "#5B6385",
+            BorderHairline = "#272B40", BorderSubtle = "#363C57", BorderStrong = "#525B82",
+            TextPrimary = "#D5DDFC", TextStrong = "#F2F5FF", TextSecondary = "#B0BBE0", TextMuted = "#949FC4", TextPlaceholder = "#7B85AB",
             Accent = "#7AA2F7", AccentHover = "#9AB8FA", AccentForeground = "#0F1220",
             NavActiveBg = "#24283B", NavHoverBg = "#1E2132", RowHoverBg = "#1E2030", RowSelectedBg = "#2A304A",
             GridHeaderBg = "#191B28", GridLine = "#222538",
-            BtnTop = "#282C42", BtnBottom = "#1E2133", BtnHoverTop = "#333954", BtnHoverBottom = "#262A40", ScrollThumb = "#39405E"
+            BtnTop = "#282C42", BtnBottom = "#1E2133", BtnHoverTop = "#333954", BtnHoverBottom = "#262A40", ScrollThumb = "#3D4566"
         },
         new()
         {
             Id = "catppuccin",
             Name = "Catppuccin Mocha",
-            Description = "Velvet espresso dark surfaces with soft mauve accent",
+            Description = "Velvet espresso & mauve",
             WindowBg = "#11111B", SidebarBg = "#151521",
             Surface0 = "#141420", Surface1 = "#1B1B2A", Surface2 = "#242436", Surface3 = "#2F2F45", PopupBg = "#181825",
-            BorderHairline = "#28283B", BorderSubtle = "#36364F", BorderStrong = "#525273",
-            TextPrimary = "#CDD6F4", TextStrong = "#F5F7FF", TextSecondary = "#A6ADC8", TextMuted = "#8990AB", TextPlaceholder = "#6C728A",
+            BorderHairline = "#29293D", BorderSubtle = "#393954", BorderStrong = "#57577A",
+            TextPrimary = "#DCE2F9", TextStrong = "#F7F8FF", TextSecondary = "#B8C0DC", TextMuted = "#9CA4C2", TextPlaceholder = "#838AA8",
             Accent = "#CBA6F7", AccentHover = "#DEC4FA", AccentForeground = "#11111B",
             NavActiveBg = "#252538", NavHoverBg = "#1E1E2E", RowHoverBg = "#1F1F30", RowSelectedBg = "#2E2B45",
             GridHeaderBg = "#181826", GridLine = "#232334",
-            BtnTop = "#2A2A3E", BtnBottom = "#1F1F30", BtnHoverTop = "#363650", BtnHoverBottom = "#29293D", ScrollThumb = "#3E3E5A"
+            BtnTop = "#2A2A3E", BtnBottom = "#1F1F30", BtnHoverTop = "#363650", BtnHoverBottom = "#29293D", ScrollThumb = "#444463"
         },
         new()
         {
             Id = "nord",
             Name = "Nord Polar",
-            Description = "Arctic blue-gray calm with frost cyan highlights",
+            Description = "Arctic slate & frost cyan",
             WindowBg = "#1D212A", SidebarBg = "#222731",
             Surface0 = "#212630", Surface1 = "#282E3A", Surface2 = "#303746", Surface3 = "#3A4254", PopupBg = "#252B36",
-            BorderHairline = "#323A4A", BorderSubtle = "#3E485B", BorderStrong = "#55627A",
-            TextPrimary = "#E5E9F0", TextStrong = "#ECEFF4", TextSecondary = "#B8C2D1", TextMuted = "#94A0B3", TextPlaceholder = "#707D91",
+            BorderHairline = "#343D4E", BorderSubtle = "#434E63", BorderStrong = "#5D6B85",
+            TextPrimary = "#ECEFF4", TextStrong = "#FFFFFF", TextSecondary = "#C7D0DE", TextMuted = "#A8B4C7", TextPlaceholder = "#8C99AD",
             Accent = "#88C0D0", AccentHover = "#A3D1DE", AccentForeground = "#1B222C",
             NavActiveBg = "#313847", NavHoverBg = "#2A303D", RowHoverBg = "#2B313F", RowSelectedBg = "#384254",
             GridHeaderBg = "#252B36", GridLine = "#2F3645",
-            BtnTop = "#353D4D", BtnBottom = "#2A313E", BtnHoverTop = "#424B5E", BtnHoverBottom = "#343C4C", ScrollThumb = "#495469"
+            BtnTop = "#353D4D", BtnBottom = "#2A313E", BtnHoverTop = "#424B5E", BtnHoverBottom = "#343C4C", ScrollThumb = "#4E5A70"
         },
         new()
         {
             Id = "dracula",
             Name = "Dracula Velvet",
-            Description = "Rich twilight obsidian with signature violet contrast",
+            Description = "Twilight obsidian & violet",
             WindowBg = "#16171F", SidebarBg = "#1B1C26",
             Surface0 = "#1A1B24", Surface1 = "#21222E", Surface2 = "#2A2C3B", Surface3 = "#34374A", PopupBg = "#1E1F2A",
-            BorderHairline = "#2C2E3F", BorderSubtle = "#3B3E54", BorderStrong = "#585D7A",
-            TextPrimary = "#F0F0F5", TextStrong = "#FFFFFF", TextSecondary = "#B0B3C7", TextMuted = "#8A8EA6", TextPlaceholder = "#676B82",
+            BorderHairline = "#2E3042", BorderSubtle = "#3E4159", BorderStrong = "#5C6180",
+            TextPrimary = "#F4F4FA", TextStrong = "#FFFFFF", TextSecondary = "#C0C3D8", TextMuted = "#A0A4BD", TextPlaceholder = "#8488A3",
             Accent = "#BD93F9", AccentHover = "#D2B4FC", AccentForeground = "#16171F",
             NavActiveBg = "#2C2E40", NavHoverBg = "#242636", RowHoverBg = "#252736", RowSelectedBg = "#35374F",
             GridHeaderBg = "#1E202B", GridLine = "#282A38",
-            BtnTop = "#2F3144", BtnBottom = "#242636", BtnHoverTop = "#3C3F57", BtnHoverBottom = "#2E3044", ScrollThumb = "#44475A"
+            BtnTop = "#2F3144", BtnBottom = "#242636", BtnHoverTop = "#3C3F57", BtnHoverBottom = "#2E3044", ScrollThumb = "#4B4F66"
         },
         new()
         {
             Id = "carbon-amber",
             Name = "Carbon Amber",
-            Description = "Matte tungsten dark with industrial amber-gold focus",
+            Description = "Matte carbon & amber gold",
             WindowBg = "#090908", SidebarBg = "#0E0D0C",
             Surface0 = "#0D0C0B", Surface1 = "#141311", Surface2 = "#1D1B18", Surface3 = "#26231F", PopupBg = "#12110F",
-            BorderHairline = "#24221E", BorderSubtle = "#332F29", BorderStrong = "#4F493F",
-            TextPrimary = "#F3EFEA", TextStrong = "#FFFFFF", TextSecondary = "#B3ACA3", TextMuted = "#8F887E", TextPlaceholder = "#6E6860",
+            BorderHairline = "#262420", BorderSubtle = "#36322C", BorderStrong = "#544D43",
+            TextPrimary = "#F5F1EC", TextStrong = "#FFFFFF", TextSecondary = "#C4BDB3", TextMuted = "#A8A095", TextPlaceholder = "#8C857B",
             Accent = "#F59E0B", AccentHover = "#FBBF24", AccentForeground = "#140E02",
             NavActiveBg = "#211D16", NavHoverBg = "#191713", RowHoverBg = "#181613", RowSelectedBg = "#292319",
             GridHeaderBg = "#12110F", GridLine = "#1F1D19",
-            BtnTop = "#24211D", BtnBottom = "#181613", BtnHoverTop = "#302C26", BtnHoverBottom = "#211E1A", ScrollThumb = "#3B362E"
+            BtnTop = "#24211D", BtnBottom = "#181613", BtnHoverTop = "#302C26", BtnHoverBottom = "#211E1A", ScrollThumb = "#423C33"
         },
         new()
         {
             Id = "daylight",
             Name = "Crisp Daylight",
-            Description = "Clean high-contrast light surface for bright offices",
+            Description = "High-contrast light mode",
             IsLight = true,
             WindowBg = "#F3F4F6", SidebarBg = "#FAFAFB",
             Surface0 = "#F6F7F9", Surface1 = "#FFFFFF", Surface2 = "#EEF0F4", Surface3 = "#E4E7EE", PopupBg = "#FFFFFF",
-            BorderHairline = "#E2E5EC", BorderSubtle = "#D1D5DF", BorderStrong = "#9CA3AF",
-            TextPrimary = "#181B22", TextStrong = "#090B10", TextSecondary = "#4B5563", TextMuted = "#6B7280", TextPlaceholder = "#9CA3AF",
+            BorderHairline = "#DFE3EC", BorderSubtle = "#CBD0DC", BorderStrong = "#8D95A5",
+            TextPrimary = "#14171F", TextStrong = "#090B10", TextSecondary = "#3F4756", TextMuted = "#555E6E", TextPlaceholder = "#6B7280",
             Accent = "#111318", AccentHover = "#272B36", AccentForeground = "#FFFFFF",
             NavActiveBg = "#EAECEF", NavHoverBg = "#F0F2F5", RowHoverBg = "#F3F5F8", RowSelectedBg = "#E4E8F0",
             GridHeaderBg = "#F7F8FA", GridLine = "#ECEEF2",
-            BtnTop = "#FFFFFF", BtnBottom = "#F3F4F6", BtnHoverTop = "#F9FAFB", BtnHoverBottom = "#E9ECF1", ScrollThumb = "#C5CAD4"
+            BtnTop = "#FFFFFF", BtnBottom = "#F3F4F6", BtnHoverTop = "#F9FAFB", BtnHoverBottom = "#E9ECF1", ScrollThumb = "#B8BFC9"
         }
     };
 

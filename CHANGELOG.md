@@ -2,6 +2,16 @@
 
 All notable changes to **Peel** are documented in this file.
 
+## [v2.4.1] - 2026-12-20
+
+### UI & UX Polish
+- **WCAG AA Secondary & Muted Text Contrast:** Raised muted, secondary, and placeholder text luminance across all 8 built-in themes (including pure `#000000` AMOLED and *Crisp Daylight* light mode) for comfortable readability on dates, subtitles, and helper descriptions.
+- **Legible Conditional *Verify CRC32* Row:** Replaced the dim `45%` opacity state on *Verify CRC32 Before Deleting* with crisp full-contrast text (`82%`), a clear **`PEEL MODE ONLY`** status badge when *Keep* mode is active, and increased vertical breathing room between strategy toggles in *Extract & Plan*.
+- **Decluttered Virtual Archive Ribbon:** Streamlined the in-archive Browse PC bar from 5 crowded controls down to **`← Back to Folder`**, **`Extract Here`**, **`More ▾`** (*Peel & Delete Parts*, *Verify Integrity*, *Archive Explorer*, *Add to Batch Queue*, *Checksums*), and **`Extract & Plan`** — eliminating overlap confusion.
+- **Non-Truncating Theme Cards + Tooltips:** Tightened all 8 theme descriptions so every card reads cleanly with zero ellipsis truncation, plus added full hover tooltips (`Name (Dark/Light) — Description`).
+- **Consistent Naming & Explained Sidebar Badges:** Standardized *Loaded Archive*'s button from *"Inspect Files"* to **`Archive Explorer`**, clarified *"Explore Folders"* vs *"Archive Explorer (Flat List)"* across menus, and added descriptive hover tooltips to the `Browse PC`, `Archive Explorer`, and `Batch Queue` count badges.
+- **Contextual Lower Panels for `Browse PC` & Empty Queue:** Eliminated sparse empty lower space by docking a compact **Recent Archives + Keyboard Shortcuts** tray in disk view, a 4-column **Archive Overview** summary bar (*Archive Size*, *Unpacked Size*, *Total Contents*, *Format & Actions*) inside virtual archives, and a helpful empty state in *Batch Queue*.
+
 ## [v2.4.0] - 2026-12-20
 
 ### Highlights

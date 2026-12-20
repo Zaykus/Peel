@@ -28,6 +28,7 @@ public sealed class ThemeCardVm
     public string Id { get; init; } = "";
     public string Name { get; init; } = "";
     public string Description { get; init; } = "";
+    public string FullToolTip { get; init; } = "";
     public bool IsSelected { get; init; }
     public Brush WindowBgBrush { get; init; } = Brushes.Black;
     public Brush SidebarBgBrush { get; init; } = Brushes.Black;
@@ -519,6 +520,9 @@ public partial class MainWindow : Window
     {
         NavHomeBadge.Visibility = count > 0 ? Visibility.Visible : Visibility.Collapsed;
         NavHomeBadgeText.Text = count.ToString();
+        NavHomeBadge.ToolTip = count == 1
+            ? "1 archive set detected across Quick Access folders"
+            : $"{count:N0} archive sets detected across Quick Access folders";
     }
 
     private async Task InitializeHomeBrowserStartupAsync()
@@ -719,6 +723,8 @@ public partial class MainWindow : Window
         bool isSpecial = path is "__DETECTED__" or "__RECENT__";
         HomeQuickPlacesBar.Visibility = Visibility.Visible;
         HomeArchiveRibbon.Visibility = Visibility.Collapsed;
+        HomeDiskBottomPanel.Visibility = Visibility.Visible;
+        HomeVirtualOverviewPanel.Visibility = Visibility.Collapsed;
         HomeBackBtn.IsEnabled = _homeBackStack.Count > 0;
         HomeForwardBtn.IsEnabled = _homeForwardStack.Count > 0;
         HomeArchivesOnlyToggle.Visibility = isSpecial ? Visibility.Collapsed : Visibility.Visible;
@@ -746,17 +752,67 @@ public partial class MainWindow : Window
         if (_virtualArchive == null) return;
         HomeQuickPlacesBar.Visibility = Visibility.Collapsed;
         HomeArchiveRibbon.Visibility = Visibility.Visible;
+        HomeDiskBottomPanel.Visibility = Visibility.Collapsed;
+        HomeVirtualOverviewPanel.Visibility = Visibility.Visible;
         HomeArchivesOnlyToggle.Visibility = Visibility.Collapsed;
         HomeBackBtn.IsEnabled = _homeBackStack.Count > 0;
         HomeForwardBtn.IsEnabled = _homeForwardStack.Count > 0;
         HomeUpBtn.IsEnabled = true; // Up from archive root exits back to parent folder!
 
-        VirtualArchiveFormatText.Text = _virtualArchive.FormatLabel;
+        string fmtUpper = _virtualArchive.FormatLabel.ToUpperInvariant();
+        VirtualArchiveFormatText.Text = fmtUpper;
         VirtualArchiveInfoText.Text = $"{_virtualArchive.FileCount:N0} files · {FormatHelper.FormatBytes(_virtualArchive.TotalUncompressedBytes)} unpacked"
             + (_virtualArchive.IsMultiVolume ? $" · {_virtualArchive.Volumes.Count} parts" : "");
 
+        // Populate docked Archive Overview summary bar
+        VirtualOverviewCompressed.Text = FormatHelper.FormatBytes(_virtualArchive.TotalCompressedBytes);
+        VirtualOverviewVolumes.Text = _virtualArchive.IsMultiVolume
+            ? $"{_virtualArchive.Volumes.Count} multi-part volumes"
+            : "Single volume";
+        VirtualOverviewUnpacked.Text = _virtualArchive.HasUnknownUncompressedSize
+            ? "Unknown"
+            : FormatHelper.FormatBytes(_virtualArchive.TotalUncompressedBytes);
+        if (!_virtualArchive.HasUnknownUncompressedSize && _virtualArchive.TotalUncompressedBytes > 0)
+        {
+            double pct = Math.Clamp((double)_virtualArchive.TotalCompressedBytes / _virtualArchive.TotalUncompressedBytes * 100.0, 0, 999);
+            VirtualOverviewRatio.Text = $"{pct:0.#}% of unpacked size";
+        }
+        else
+        {
+            VirtualOverviewRatio.Text = "Compressed stream";
+        }
+        int effectiveFolders = CountEffectiveFolders(_virtualArchive);
+        VirtualOverviewCounts.Text = $"{_virtualArchive.FileCount:N0} files · {effectiveFolders:N0} folders";
+        var largest = _virtualArchive.LargestFile;
+        VirtualOverviewLargest.Text = largest != null
+            ? $"Largest: {Path.GetFileName(largest.RelativePath)} ({FormatHelper.FormatBytes(largest.UncompressedSize)})"
+            : "No nested files";
+        var propTags = new List<string> { fmtUpper };
+        if (_virtualArchive.IsSolid) propTags.Add("Solid");
+        if (_virtualArchive.IsEncrypted) propTags.Add("Encrypted");
+        if (propTags.Count == 1) propTags.Add("Standard");
+        VirtualOverviewProps.Text = string.Join(" · ", propTags);
+
         HomeBreadcrumbList.ItemsSource = LocalFileBrowser.BuildVirtualArchiveBreadcrumbs(_virtualArchive.PrimaryPath, _virtualSubPath);
         HomeBreadcrumbScroll.ScrollToRightEnd();
+    }
+
+    private static int CountEffectiveFolders(ArchiveInfo info)
+    {
+        if (info.FolderCount > 0) return info.FolderCount;
+        var dirs = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        foreach (var e in info.Entries)
+        {
+            string norm = e.RelativePath.Replace('/', '\\').Trim('\\');
+            int idx = norm.LastIndexOf('\\');
+            while (idx > 0)
+            {
+                string parent = norm[..idx];
+                if (!dirs.Add(parent)) break;
+                idx = parent.LastIndexOf('\\');
+            }
+        }
+        return dirs.Count;
     }
 
     private void BindHomeItems(List<LocalBrowserItem> items)
@@ -838,19 +894,21 @@ public partial class MainWindow : Window
 
         if (IsInVirtualArchive)
         {
-            HomeSummaryText.Text = $"{files} file(s) · {folders} folder(s) inside archive  ·  Press Space to Quick Look, check items to extract selectively";
+            string loc = string.IsNullOrEmpty(_virtualSubPath)
+                ? $"in {Path.GetFileName(_virtualArchive!.PrimaryPath)}"
+                : $"in {_virtualSubPath}";
+            HomeSummaryText.Text = $"{files} file(s) · {folders} folder(s) {loc}";
         }
         else
         {
-            string countText = _currentBrowsePath switch
+            HomeSummaryText.Text = _currentBrowsePath switch
             {
-                "__DETECTED__" => $"{archives} archive set(s) detected across Quick Access",
+                "__DETECTED__" => $"{archives} archive set(s) auto-detected across Quick Access",
                 "__RECENT__" => $"{archives} recent archive(s)",
                 _ => archives > 0 || files == 0
                     ? $"{archives} archive set(s) · {folders} folder(s)"
                     : $"{files} file(s) · {folders} folder(s)"
             };
-            HomeSummaryText.Text = $"{countText}  ·  Double-click to explore archive, Space for Quick Look, or drop files anywhere";
         }
     }
 
@@ -1066,6 +1124,46 @@ public partial class MainWindow : Window
     {
         if (_virtualArchive == null) return;
         await SmartExtractArchiveInPlaceAsync(_virtualArchive.PrimaryPath);
+    }
+
+    private void VirtualArchiveMore_Click(object sender, RoutedEventArgs e)
+    {
+        if (sender is not Button btn || _virtualArchive == null) return;
+        string path = _virtualArchive.PrimaryPath;
+
+        var menu = new ContextMenu();
+        void AddItem(string header, Action clickAction)
+        {
+            var mi = new MenuItem { Header = header };
+            mi.Click += (_, _) => clickAction();
+            menu.Items.Add(mi);
+        }
+
+        AddItem("Peel & Delete Parts...", () => _ = OpenArchiveInPeelModeAsync(path));
+        AddItem("Verify Integrity (CRC32)", () => _ = VerifyArchiveFromHomeAsync(path));
+        menu.Items.Add(new Separator());
+        AddItem("Archive Explorer (Flat List)", () => _ = OpenInArchiveExplorerAsync(path));
+        AddItem("Add to Batch Queue", () => _ = QueueSingleFromHomeAsync(path));
+        menu.Items.Add(new Separator());
+        AddItem("Compute Checksums (SHA-256 / MD5)...", () => OpenHashDialogFor(path));
+
+        menu.PlacementTarget = btn;
+        menu.Placement = System.Windows.Controls.Primitives.PlacementMode.Bottom;
+        menu.IsOpen = true;
+    }
+
+    private async Task OpenInArchiveExplorerAsync(string path)
+    {
+        NavBrowse.IsChecked = true;
+        await LoadArchiveAsync(path);
+    }
+
+    private async void HomeRecentChip_Click(object sender, RoutedEventArgs e)
+    {
+        if ((sender as FrameworkElement)?.Tag is string path && File.Exists(path))
+            await EnterVirtualArchiveAsync(path);
+        else
+            ShowToast("Archive file was moved or deleted.", DialogTone.Warning);
     }
 
     private async void VirtualArchiveVerify_Click(object sender, RoutedEventArgs e)
@@ -1312,9 +1410,10 @@ public partial class MainWindow : Window
             menu.Items.Add(mi);
         }
 
-        AddItem("Explore Inside Archive", () => _ = EnterVirtualArchiveAsync(item.PrimaryPath), "Enter");
-        AddItem("Extract & Space Planner...", () => { NavExtract.IsChecked = true; _ = LoadArchiveAsync(item.PrimaryPath); });
-        AddItem("Smart Extract Here", () => _ = SmartExtractArchiveInPlaceAsync(item.PrimaryPath));
+        AddItem("Explore Folders", () => _ = EnterVirtualArchiveAsync(item.PrimaryPath), "Enter");
+        AddItem("Archive Explorer (Flat List)", () => _ = OpenInArchiveExplorerAsync(item.PrimaryPath));
+        AddItem("Extract & Plan...", () => { NavExtract.IsChecked = true; _ = LoadArchiveAsync(item.PrimaryPath); });
+        AddItem("Extract Here", () => _ = SmartExtractArchiveInPlaceAsync(item.PrimaryPath));
         AddItem("Peel & Delete Parts...", () => _ = OpenArchiveInPeelModeAsync(item.PrimaryPath));
         AddItem("Verify Integrity (CRC32)", () => _ = VerifyArchiveFromHomeAsync(item.PrimaryPath));
         AddItem("Add to Batch Queue", () => _ = QueueSingleFromHomeAsync(item.PrimaryPath));
@@ -1480,6 +1579,7 @@ public partial class MainWindow : Window
         bool isArcFile = inArc && item is { IsDirectory: false };
 
         HomeCtxExplore.Visibility = isDiskArc ? Visibility.Visible : Visibility.Collapsed;
+        HomeCtxArchiveExplorer.Visibility = isDiskArc ? Visibility.Visible : Visibility.Collapsed;
         HomeCtxPlanner.Visibility = isDiskArc ? Visibility.Visible : Visibility.Collapsed;
         HomeCtxSmartExtract.Visibility = isDiskArc ? Visibility.Visible : Visibility.Collapsed;
         HomeCtxPeel.Visibility = isDiskArc ? Visibility.Visible : Visibility.Collapsed;
@@ -1498,6 +1598,12 @@ public partial class MainWindow : Window
     {
         if (HomeBrowserGrid.SelectedItem is LocalBrowserItem item && item.IsArchive)
             await EnterVirtualArchiveAsync(item.PrimaryPath);
+    }
+
+    private async void HomeCtxArchiveExplorer_Click(object sender, RoutedEventArgs e)
+    {
+        if (HomeBrowserGrid.SelectedItem is LocalBrowserItem item && item.IsArchive)
+            await OpenInArchiveExplorerAsync(item.PrimaryPath);
     }
 
     private async void HomeCtxOpen_Click(object sender, RoutedEventArgs e)
@@ -1678,6 +1784,7 @@ public partial class MainWindow : Window
             Id = t.Id,
             Name = t.Name,
             Description = t.Description,
+            FullToolTip = $"{t.Name} ({(t.IsLight ? "Light" : "Dark")}) — {t.Description}",
             IsSelected = t.Id.Equals(_settings.ThemeId, StringComparison.OrdinalIgnoreCase),
             WindowBgBrush = Mk(t.WindowBg),
             SidebarBgBrush = Mk(t.SidebarBg),
@@ -2154,6 +2261,9 @@ public partial class MainWindow : Window
         RecentArchivesList.ItemsSource = existing;
         RecentArchivesSection.Visibility = existing.Count > 0 ? Visibility.Visible : Visibility.Collapsed;
 
+        HomeRecentChipsList.ItemsSource = existing.Take(4).ToList();
+        HomeRecentChipsSection.Visibility = existing.Count > 0 ? Visibility.Visible : Visibility.Collapsed;
+
         RecentFilesMenu.Items.Clear();
         RecentFilesMenu.IsEnabled = existing.Count > 0;
         foreach (var r in existing)
@@ -2169,6 +2279,10 @@ public partial class MainWindow : Window
         int pending = _queue.Count(i => i.Status != QueueItemStatus.Completed);
         NavQueueBadge.Visibility = pending > 0 ? Visibility.Visible : Visibility.Collapsed;
         NavQueueBadgeText.Text = pending.ToString();
+        NavQueueBadge.ToolTip = pending == 1
+            ? "1 archive waiting in Batch Queue"
+            : $"{pending:N0} archives waiting in Batch Queue";
+        QueueEmptyState.Visibility = _queue.Count == 0 ? Visibility.Visible : Visibility.Collapsed;
         long totalUnp = _queue.Where(i => i.Status != QueueItemStatus.Completed).Sum(i => i.UncompressedBytes);
         QueueSubtitle.Text = pending > 0
             ? $"{pending} archive(s) queued (~{FormatHelper.FormatBytes(totalUnp)} uncompressed). Multi-part sets are auto-grouped."
@@ -2445,16 +2559,18 @@ public partial class MainWindow : Window
             StatCompressed.Text = FormatHelper.FormatBytes(info.TotalCompressedBytes);
             StatVolumes.Text = info.Volumes.Count > 1 ? $"{info.Volumes.Count} volume parts" : "Single volume";
             StatUncompressed.Text = info.HasUnknownUncompressedSize ? "Unknown" : FormatHelper.FormatBytes(info.TotalUncompressedBytes);
-            StatFormat.Text = info.FormatLabel + (info.IsEncrypted ? " · Encrypted" : "") + (info.IsSolid ? " · Solid" : "");
+            StatFormat.Text = info.FormatLabel.ToUpperInvariant() + (info.IsEncrypted ? " · Encrypted" : "") + (info.IsSolid ? " · Solid" : "");
             StatFileCount.Text = $"{info.FileCount:N0} files";
             var largest = info.LargestFile;
+            int effFolders = CountEffectiveFolders(info);
             StatLargest.Text = largest != null
                 ? $"Largest file: {FormatHelper.FormatBytes(largest.UncompressedSize)}"
-                : $"{info.FolderCount:N0} folders";
+                : $"{effFolders:N0} folders";
 
-            BrowseSubtitle.Text = $"{Path.GetFileName(info.PrimaryPath)} — {info.FileCount:N0} files, {info.FolderCount:N0} folders ({FormatHelper.FormatBytes(info.TotalUncompressedBytes)})";
+            BrowseSubtitle.Text = $"{Path.GetFileName(info.PrimaryPath)} — {info.FileCount:N0} files, {effFolders:N0} folders ({FormatHelper.FormatBytes(info.TotalUncompressedBytes)})";
             NavBrowseBadge.Visibility = Visibility.Visible;
             NavBrowseBadgeText.Text = info.FileCount.ToString("N0");
+            NavBrowseBadge.ToolTip = $"{info.FileCount:N0} file(s) inside {Path.GetFileName(info.PrimaryPath)}";
 
             _baseDestFolder = Path.GetDirectoryName(info.PrimaryPath) ?? _settings.DefaultOutputRoot;
             UpdateDestBoxFromBase();
@@ -2656,10 +2772,17 @@ public partial class MainWindow : Window
             }
 
             bool deleteOn = DeletePartsCheck.IsChecked == true;
-            VerifyRowGrid.Opacity = deleteOn ? 1.0 : 0.45;
+            UpdateVerifyRowState(deleteOn);
             StartExtractLabel.Text = deleteOn ? "Start Peel & Delete" : "Start Extraction";
         }
         catch { }
+    }
+
+    private void UpdateVerifyRowState(bool deleteOn)
+    {
+        VerifyRowTitle.SetResourceReference(TextBlock.ForegroundProperty, deleteOn ? "TextPrimaryBrush" : "TextSecondaryBrush");
+        VerifyFirstCheck.IsEnabled = deleteOn;
+        VerifyModePill.Visibility = deleteOn ? Visibility.Collapsed : Visibility.Visible;
     }
 
     private void DeletePartsCheck_Changed(object sender, RoutedEventArgs e)
@@ -2669,7 +2792,7 @@ public partial class MainWindow : Window
         bool deleteOn = DeletePartsCheck.IsChecked == true;
         if (deleteOn)
             VerifyFirstCheck.IsChecked = true;
-        VerifyRowGrid.Opacity = deleteOn ? 1.0 : 0.45;
+        UpdateVerifyRowState(deleteOn);
         StartExtractLabel.Text = deleteOn ? "Start Peel & Delete" : "Start Extraction";
     }
 

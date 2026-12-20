@@ -82,7 +82,7 @@ jobs:
             -p:FileVersion=${{ steps.meta.outputs.file_version }} `
             -o release-build/standalone
 
-      - name: Prepare Release Assets & SHA-256 Checksums
+      - name: Prepare Release Assets & Organized Release Notes
         shell: pwsh
         run: |
           $tag = "${{ steps.meta.outputs.tag }}"
@@ -116,22 +116,23 @@ jobs:
             $bodyNotes = "Automated release build for **$tag**. See commit history for full details."
           }
 
-          $downloadsSection = @"
-## Downloads & Verification
-
-| File | Size | Requirements | SHA-256 |
-|---|---|---|---|
-| ``$slimName`` | $slimSize | Windows 10/11 x64 + .NET 8 Desktop Runtime | ``$slimHash`` |
-| ``$standaloneName`` | $standaloneSize | **Zero prerequisites** (self-contained Windows x64) | ``$standaloneHash`` |
-| ``SHA256SUMS.txt`` | — | Checksum manifest for both builds | — |
-
-> Both executables bundle RARLAB's official EV-signed ``UnRAR64.dll`` and Peel's built-in ``.zip`` engine. 7-Zip is auto-detected for ``.7z``, ``.tar``, ``.gz``, ``.bz2``, ``.xz``, ``.iso``, ``.cab``, and ``.wim`` archives.
-
----
-
-$bodyNotes
-"@
-          Set-Content -Path "release-notes.md" -Value $downloadsSection -Encoding UTF8
+          $bt = [char]96
+          $lines = @(
+            "## Downloads & Verification",
+            "",
+            "| File | Size | Requirements | SHA-256 |",
+            "|---|---|---|---|",
+            "| ${bt}$slimName${bt} | $slimSize | Windows 10/11 x64 + .NET 8 Desktop Runtime | ${bt}$slimHash${bt} |",
+            "| ${bt}$standaloneName${bt} | $standaloneSize | **Zero prerequisites** (self-contained Windows x64) | ${bt}$standaloneHash${bt} |",
+            "| ${bt}SHA256SUMS.txt${bt} | — | Checksum manifest for both builds | — |",
+            "",
+            "> Both executables bundle RARLAB's official EV-signed ${bt}UnRAR64.dll${bt} and Peel's built-in ${bt}.zip${bt} engine. 7-Zip is auto-detected for ${bt}.7z${bt}, ${bt}.tar${bt}, ${bt}.gz${bt}, ${bt}.bz2${bt}, ${bt}.xz${bt}, ${bt}.iso${bt}, ${bt}.cab${bt}, and ${bt}.wim${bt} archives.",
+            "",
+            "---",
+            "",
+            $bodyNotes
+          )
+          ($lines -join "`n") | Set-Content -Path "release-notes.md" -Encoding UTF8
           Write-Host "=== Generated release-notes.md ==="
           Get-Content "release-notes.md"
 

@@ -23,6 +23,29 @@ public sealed class TimelineBarItem
     public bool IsBelowSafety { get; init; }
 }
 
+public sealed class ThemeCardVm
+{
+    public string Id { get; init; } = "";
+    public string Name { get; init; } = "";
+    public string Description { get; init; } = "";
+    public bool IsSelected { get; init; }
+    public Brush WindowBgBrush { get; init; } = Brushes.Black;
+    public Brush SidebarBgBrush { get; init; } = Brushes.Black;
+    public Brush Surface1BrushPreview { get; init; } = Brushes.Black;
+    public Brush BorderBrushPreview { get; init; } = Brushes.Gray;
+    public Brush AccentBrushPreview { get; init; } = Brushes.White;
+    public Brush TextPrimaryPreview { get; init; } = Brushes.White;
+    public Brush TextMutedPreview { get; init; } = Brushes.Gray;
+}
+
+public sealed class AccentChipVm
+{
+    public string Id { get; init; } = "";
+    public string Name { get; init; } = "";
+    public bool IsSelected { get; init; }
+    public Brush SwatchBrush { get; init; } = Brushes.White;
+}
+
 public partial class MainWindow : Window
 {
     private readonly ObservableCollection<DriveSpaceItem> _drives = new();
@@ -108,7 +131,12 @@ public partial class MainWindow : Window
         RefreshRecentArchivesUi();
         PopulateQuickPlaces();
 
-        if (_startupPayload.Files.Count > 0)
+        if (_startupPayload.Mode.Equals("themes", StringComparison.OrdinalIgnoreCase))
+        {
+            NavAppearance.IsChecked = true;
+            _ = WarmDetectedCountBadgeAsync();
+        }
+        else if (_startupPayload.Files.Count > 0)
         {
             await HandleLaunchPayloadAsync(_startupPayload);
             // Still warm detected badge silently in background
@@ -133,6 +161,8 @@ public partial class MainWindow : Window
         FileManagerCombo.SelectedIndex = (int)_settings.PreferredFileManager;
         AutoTryVaultCheck.IsChecked = _settings.AutoTryPasswordVault;
         ConsoleDrawer.Visibility = _settings.ConsoleVisible ? Visibility.Visible : Visibility.Collapsed;
+        ThemeManager.Apply(_settings);
+        RefreshAppearanceStudioUi();
         RefreshFileManagerStatus();
         RefreshPasswordVaultUi();
 
@@ -388,11 +418,12 @@ public partial class MainWindow : Window
 
     private void Nav_Checked(object sender, RoutedEventArgs e)
     {
-        if (ViewHome == null || ViewExtract == null) return;
+        if (ViewHome == null || ViewExtract == null || ViewAppearance == null) return;
         ViewHome.Visibility = NavHome.IsChecked == true ? Visibility.Visible : Visibility.Collapsed;
         ViewExtract.Visibility = NavExtract.IsChecked == true ? Visibility.Visible : Visibility.Collapsed;
         ViewBrowse.Visibility = NavBrowse.IsChecked == true ? Visibility.Visible : Visibility.Collapsed;
         ViewQueue.Visibility = NavQueue.IsChecked == true ? Visibility.Visible : Visibility.Collapsed;
+        ViewAppearance.Visibility = NavAppearance.IsChecked == true ? Visibility.Visible : Visibility.Collapsed;
         ViewSettings.Visibility = NavSettings.IsChecked == true ? Visibility.Visible : Visibility.Collapsed;
     }
 
@@ -400,6 +431,7 @@ public partial class MainWindow : Window
     private void NavToExtract_Click(object sender, RoutedEventArgs e) => NavExtract.IsChecked = true;
     private void NavToBrowse_Click(object sender, RoutedEventArgs e) => NavBrowse.IsChecked = true;
     private void NavToQueue_Click(object sender, RoutedEventArgs e) => NavQueue.IsChecked = true;
+    private void NavToAppearance_Click(object sender, RoutedEventArgs e) => NavAppearance.IsChecked = true;
     private void NavToSettings_Click(object sender, RoutedEventArgs e) => NavSettings.IsChecked = true;
 
     private void ChangeArchive_Click(object sender, RoutedEventArgs e) => NavHome.IsChecked = true;
@@ -1620,6 +1652,132 @@ public partial class MainWindow : Window
         if (!File.Exists(filePath)) return;
         var dlg = new HashDialog(filePath) { Owner = this };
         dlg.ShowDialog();
+    }
+
+    private void RefreshAppearanceStudioUi()
+    {
+        var activeTheme = ThemeManager.GetTheme(_settings.ThemeId);
+        ActiveThemeCaption.Text = activeTheme.Name + (activeTheme.IsLight ? " (Light)" : " (Dark)");
+
+        static SolidColorBrush Mk(string hex)
+        {
+            var b = new SolidColorBrush((Color)ColorConverter.ConvertFromString(hex));
+            b.Freeze();
+            return b;
+        }
+
+        ThemeCardsList.ItemsSource = ThemeManager.Themes.Select(t => new ThemeCardVm
+        {
+            Id = t.Id,
+            Name = t.Name,
+            Description = t.Description,
+            IsSelected = t.Id.Equals(_settings.ThemeId, StringComparison.OrdinalIgnoreCase),
+            WindowBgBrush = Mk(t.WindowBg),
+            SidebarBgBrush = Mk(t.SidebarBg),
+            Surface1BrushPreview = Mk(t.Surface1),
+            BorderBrushPreview = Mk(t.BorderSubtle),
+            AccentBrushPreview = Mk(t.Accent),
+            TextPrimaryPreview = Mk(t.TextPrimary),
+            TextMutedPreview = Mk(t.TextMuted)
+        }).ToList();
+
+        AccentSwatchesList.ItemsSource = ThemeManager.Accents.Select(a => new AccentChipVm
+        {
+            Id = a.Id,
+            Name = a.Name,
+            IsSelected = a.Id.Equals(_settings.AccentId, StringComparison.OrdinalIgnoreCase),
+            SwatchBrush = Mk(a.Id == "default" ? activeTheme.Accent : a.SwatchHex)
+        }).ToList();
+
+        DensityCompact.IsChecked = _settings.UiDensity == UiDensity.Compact;
+        DensityComfortable.IsChecked = _settings.UiDensity == UiDensity.Comfortable;
+        DensitySpacious.IsChecked = _settings.UiDensity == UiDensity.Spacious;
+
+        CornerSharp.IsChecked = _settings.CornerStyle == CornerStyle.Sharp;
+        CornerRounded.IsChecked = _settings.CornerStyle == CornerStyle.Rounded;
+        CornerSoft.IsChecked = _settings.CornerStyle == CornerStyle.Soft;
+
+        BorderSubtle.IsChecked = _settings.BorderContrast == BorderContrast.Subtle;
+        BorderStandard.IsChecked = _settings.BorderContrast == BorderContrast.Standard;
+        BorderHigh.IsChecked = _settings.BorderContrast == BorderContrast.High;
+
+        Font90.IsChecked = _settings.FontScalePercent == 90;
+        Font100.IsChecked = _settings.FontScalePercent == 100;
+        Font110.IsChecked = _settings.FontScalePercent == 110;
+        Font120.IsChecked = _settings.FontScalePercent == 120;
+    }
+
+    private void ApplyAndSaveAppearance(string? toastMsg = null)
+    {
+        ThemeManager.Apply(_settings);
+        RefreshAppearanceStudioUi();
+        SaveSettingsNow();
+        if (!string.IsNullOrEmpty(toastMsg)) ShowToast(toastMsg);
+    }
+
+    private void ThemeCard_Click(object sender, RoutedEventArgs e)
+    {
+        if ((sender as FrameworkElement)?.Tag is string id)
+        {
+            _settings.ThemeId = id;
+            ApplyAndSaveAppearance($"Theme: {ThemeManager.GetTheme(id).Name}");
+        }
+    }
+
+    private void AccentSwatch_Click(object sender, RoutedEventArgs e)
+    {
+        if ((sender as FrameworkElement)?.Tag is string id)
+        {
+            _settings.AccentId = id;
+            ApplyAndSaveAppearance($"Accent: {ThemeManager.GetAccent(id).Name}");
+        }
+    }
+
+    private void DensityOption_Click(object sender, RoutedEventArgs e)
+    {
+        if (int.TryParse((sender as FrameworkElement)?.Tag?.ToString(), out int v))
+        {
+            _settings.UiDensity = (UiDensity)v;
+            ApplyAndSaveAppearance();
+        }
+    }
+
+    private void CornerOption_Click(object sender, RoutedEventArgs e)
+    {
+        if (int.TryParse((sender as FrameworkElement)?.Tag?.ToString(), out int v))
+        {
+            _settings.CornerStyle = (CornerStyle)v;
+            ApplyAndSaveAppearance();
+        }
+    }
+
+    private void BorderOption_Click(object sender, RoutedEventArgs e)
+    {
+        if (int.TryParse((sender as FrameworkElement)?.Tag?.ToString(), out int v))
+        {
+            _settings.BorderContrast = (BorderContrast)v;
+            ApplyAndSaveAppearance();
+        }
+    }
+
+    private void FontScaleOption_Click(object sender, RoutedEventArgs e)
+    {
+        if (int.TryParse((sender as FrameworkElement)?.Tag?.ToString(), out int v))
+        {
+            _settings.FontScalePercent = v;
+            ApplyAndSaveAppearance();
+        }
+    }
+
+    private void ResetAppearance_Click(object sender, RoutedEventArgs e)
+    {
+        _settings.ThemeId = "amoled";
+        _settings.AccentId = "default";
+        _settings.UiDensity = UiDensity.Comfortable;
+        _settings.CornerStyle = CornerStyle.Rounded;
+        _settings.BorderContrast = BorderContrast.Standard;
+        _settings.FontScalePercent = 100;
+        ApplyAndSaveAppearance("Reset to AMOLED Pure Black defaults");
     }
 
     private void RefreshFileManagerStatus()

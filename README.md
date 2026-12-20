@@ -3,7 +3,7 @@
 [![CI Build & Tests](https://github.com/Zaykus/Peel/actions/workflows/ci.yml/badge.svg)](https://github.com/Zaykus/Peel/actions/workflows/ci.yml)
 [![Latest Release](https://img.shields.io/github/v/release/Zaykus/Peel?style=flat&color=ffffff&labelColor=000000)](https://github.com/Zaykus/Peel/releases/latest)
 [![Platform](https://img.shields.io/badge/platform-Windows%2010%2F11%20x64-111111?labelColor=000000)](https://github.com/Zaykus/Peel/releases/latest)
-[![License: MIT](https://img.shields.io/badge/license-MIT-111111?labelColor=000000)](LICENSE)
+[![License: GPLv3](https://img.shields.io/badge/license-GPLv3-111111?labelColor=000000)](LICENSE)
 
 **Peel** is a Windows archive unpacker built for extracting huge multi-part archives (100–250+ GB games, repacks, and datasets) when your SSD doesn't have 2× free space.
 
@@ -55,12 +55,15 @@ All builds bundle RARLAB's EV-signed `UnRAR64.dll` and a native `.zip` engine (7
 - **Checksum Calculator (`Ctrl+H`):** Single-pass **CRC32, MD5, SHA-1, SHA-256, and SHA-512** with live paste-to-verify (`MATCH` / `MISMATCH`).
 - **Encrypted Password Vault (Windows DPAPI):** Stores frequently used passwords encrypted to your Windows account and auto-unlocks encrypted archives silently.
 - **Companion RustyFiles Integration:** Auto-detects the open-source [RustyFiles](https://github.com/gelenmedya/rustyfiles) file manager (MIT License) for opening output folders, jumping to recent RustyFiles directories, and `DirectLook` previews — with seamless fallback to Windows Explorer.
+- **Themes & Style Studio:** Live zero-restart switching across **8 themes** (*AMOLED Pure Black*, *Midnight Slate*, *Tokyo Night*, *Catppuccin Mocha*, *Nord Polar*, *Dracula Velvet*, *Carbon Amber*, and *Crisp Daylight* light mode), **8 accent colors**, **UI Density**, **Corner Radius**, **Border Contrast**, and **Text Scale** (`90%–120%`).
 - **Archive Explorer & Live Mission Control:** Two-tone folder/filename paths, debounced search, master select-all, 4-stage pipeline stepper, Windows Taskbar progress overlay, sleep prevention, post-completion actions, and HKCU right-click menu (no admin required).
 
 <details>
-<summary>More Screenshots (Virtual Archive Browsing & Archive Explorer)</summary>
+<summary>More Screenshots (Virtual Archive Browsing, Themes Studio & Archive Explorer)</summary>
 
 ![Explore Inside Archive](docs/screenshots/archive-folder.png)
+
+![Themes & Style Studio](docs/screenshots/themes.png)
 
 ![Archive Explorer](docs/screenshots/explorer.png)
 
@@ -73,7 +76,7 @@ All builds bundle RARLAB's EV-signed `UnRAR64.dll` and a native `.zip` engine (7
 Requires **.NET 8 SDK** (or newer) on Windows x64:
 
 ```powershell
-# Run the 15-test automated reliability & safety suite
+# Run the 16-test automated reliability & safety suite
 dotnet run --project Tests\Peel.Tests\Peel.Tests.csproj -c Release
 
 # Build slim portable .exe (uses installed .NET 8 Desktop Runtime)
@@ -88,12 +91,12 @@ iscc installer\Peel.iss
 
 ## Releases & CI
 
-- **CI (`ci.yml`):** Automatically compiles and runs all 15 automated tests on every push and pull request to `main`.
-- **Auto-Release (`release.yml`):** Pushing any version tag (`git tag v2.2.0 && git push origin v2.2.0`) or triggering manually runs the full test suite, builds the **Inno Setup Windows Installer** plus slim & standalone portable `.exe` binaries, generates `SHA256SUMS.txt`, extracts the matching section from [CHANGELOG.md](CHANGELOG.md), and publishes the GitHub Release.
+- **CI (`ci.yml`):** Automatically compiles and runs all 16 automated tests on every push and pull request to `main`.
+- **Auto-Release (`release.yml`):** Pushing any version tag (`git tag v2.3.0 && git push origin v2.3.0`) or triggering manually runs the full test suite, builds the **Inno Setup Windows Installer** plus slim & standalone portable `.exe` binaries, generates `SHA256SUMS.txt`, extracts the matching section from [CHANGELOG.md](CHANGELOG.md), and publishes the GitHub Release.
 
 ## License & Third-Party Notices
 
-- **Peel** is licensed under the [MIT License](LICENSE).
+- **Peel** is licensed under the **GNU General Public License v3.0 (GPLv3)** with a Section 7 linking permission for `UnRAR64.dll` — see [LICENSE](LICENSE).
 - Bundles RARLAB's freeware `UnRAR64.dll` (copyright Alexander L. Roshal) — see [Assets/UNRAR_LICENSE.txt](Assets/UNRAR_LICENSE.txt).
 - Bundles **Inter** and **JetBrains Mono** fonts under the SIL Open Font License 1.1 — see [Assets/Fonts/OFL_LICENSE.txt](Assets/Fonts/OFL_LICENSE.txt).
 - Optional companion integration with [RustyFiles](https://github.com/gelenmedya/rustyfiles) (MIT License, copyright Özer Güzel).

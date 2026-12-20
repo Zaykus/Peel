@@ -4,11 +4,11 @@
 ; and per-user default installation (zero UAC required; optional All-Users install).
 
 #ifndef AppVersion
-  #define AppVersion "2.2.0"
+  #define AppVersion "2.3.0"
 #endif
 
 #ifndef AppFileVersion
-  #define AppFileVersion "2.2.0.0"
+  #define AppFileVersion "2.3.0.0"
 #endif
 
 #ifndef SourceExe

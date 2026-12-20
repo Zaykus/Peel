@@ -12,8 +12,8 @@
     <ApplicationManifest>app.manifest</ApplicationManifest>
     <AssemblyName>Peel</AssemblyName>
     <RootNamespace>Peel</RootNamespace>
-    <Version>2.2.0</Version>
-    <FileVersion>2.2.0.0</FileVersion>
+    <Version>2.3.0</Version>
+    <FileVersion>2.3.0.0</FileVersion>
     <Product>Peel</Product>
     <Company>Peel</Company>
     <Description>Extract massive multi-part RAR archives without needing 2x free disk space</Description>

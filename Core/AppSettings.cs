@@ -12,6 +12,14 @@ public sealed class AppSettings
     public PreferredFileManager PreferredFileManager { get; set; } = PreferredFileManager.Auto;
     public ArchiveDoubleClickAction ArchiveDoubleClickAction { get; set; } = ArchiveDoubleClickAction.ExploreInside;
     public bool AutoTryPasswordVault { get; set; } = true;
+
+    // Appearance & Theme Studio
+    public string ThemeId { get; set; } = "amoled";
+    public string AccentId { get; set; } = "default";
+    public UiDensity UiDensity { get; set; } = UiDensity.Comfortable;
+    public CornerStyle CornerStyle { get; set; } = CornerStyle.Rounded;
+    public BorderContrast BorderContrast { get; set; } = BorderContrast.Standard;
+    public int FontScalePercent { get; set; } = 100;
     public string DefaultOutputRoot { get; set; } = GetSensibleDefaultOutputRoot();
     public string? PreferredOverflowDrive { get; set; }
     public bool CreateSubfolder { get; set; } = true;

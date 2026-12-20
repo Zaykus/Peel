@@ -81,6 +81,7 @@ internal static class Program
             await RunTest("13. Virtual Archive Folder Browsing (synthesized dirs, breadcrumbs, subtree select)", TestVirtualArchiveBrowsing);
             await RunTest("14. HashCalculator (CRC32/MD5/SHA-1/256/512) & DPAPI PasswordStore encryption", () => TestHashAndVaultAsync(tempRoot));
             await RunTest("15. ArchiveCreator (built-in ZIP + 7-Zip AES-256 encrypted split volumes)", () => TestArchiveCreatorAsync(tempRoot));
+            await RunTest("16. ThemeManager (8 palettes, 8 accents, Appearance settings round-trip)", () => TestThemesPersistence(tempRoot));
         }
         finally
         {
@@ -653,6 +654,31 @@ internal static class Program
         Assert(sum7z.VolumeCount >= 2 && File.Exists(szOut + ".001"), $"Expected split 7z parts, got count={sum7z.VolumeCount}");
         var info7z = await ArchiveInspector.InspectAsync(szOut + ".001", "CreatePass42", CancellationToken.None);
         Assert(info7z.IsEncrypted && info7z.FileCount == 2 && info7z.Volumes.Count >= 2, "Created split 7z inspect mismatch");
+    }
+
+    private static void TestThemesPersistence(string tempRoot)
+    {
+        Assert(ThemeManager.Themes.Count == 8, $"Expected 8 built-in themes, got {ThemeManager.Themes.Count}");
+        Assert(ThemeManager.Accents.Count == 8, $"Expected 8 accent presets, got {ThemeManager.Accents.Count}");
+        Assert(ThemeManager.GetTheme("daylight").IsLight, "Daylight theme must be marked IsLight=true");
+        Assert(ThemeManager.GetTheme("nonexistent").Id == "amoled", "Unknown theme must fall back to amoled");
+
+        string cfg = Path.Combine(tempRoot, "theme_settings.json");
+        var s = new AppSettings
+        {
+            ThemeId = "catppuccin",
+            AccentId = "emerald",
+            UiDensity = UiDensity.Compact,
+            CornerStyle = CornerStyle.Sharp,
+            BorderContrast = BorderContrast.High,
+            FontScalePercent = 110
+        };
+        s.Save(cfg);
+        var loaded = AppSettings.Load(cfg);
+        Assert(loaded.ThemeId == "catppuccin" && loaded.AccentId == "emerald"
+            && loaded.UiDensity == UiDensity.Compact && loaded.CornerStyle == CornerStyle.Sharp
+            && loaded.BorderContrast == BorderContrast.High && loaded.FontScalePercent == 110,
+            "Appearance settings did not round-trip cleanly");
     }
 
     private static void Run7z(string exe, string args)

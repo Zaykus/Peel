@@ -2,6 +2,17 @@
 
 All notable changes to **Peel** are documented in this file.
 
+## [v2.3.0] - 2026-12-20
+
+### Highlights
+- **New Isometric Stacked-Volumes App Icon:** Replaced the placeholder logo with a custom transparent-squircle multi-resolution icon (`16–256 px`) depicting multi-part archive layers peeling away along a cyan-white light seam — crisp on both dark and light taskbars, desktop shortcuts, and the Windows Setup Installer.
+- **Live Themes & Style Studio (`Themes & Style` Tab):** Added a dedicated appearance studio with instant zero-restart hot-swapping across **8 curated themes** (*AMOLED Pure Black*, *Midnight Slate*, *Tokyo Night*, *Catppuccin Mocha*, *Nord Polar*, *Dracula Velvet*, *Carbon Amber*, and *Crisp Daylight* light mode with automatic DWM frame syncing).
+- **Accent Colors & Ergonomic Style Options:** Choose from **8 Accent Color overrides** (*Default*, *Mono*, *Blue*, *Violet*, *Emerald*, *Amber*, *Rose*, *Cyan*), **UI Density** (*Compact / Comfortable / Spacious*), **Corner Radius** (*Sharp / Rounded / Soft*), **Border Contrast** (*Subtle / Standard / High Contrast*), and **Text Size Scale** (`90%–120%`), all persisted automatically in `settings.json`.
+- **Upgraded License to GNU GPLv3 (with Section 7 UnRAR Linking Permission):** Moved Peel from MIT to **GNU General Public License v3.0** for strong copyleft protection, including an explicit FSF-standard Section 7 Additional Permission for bundling RARLAB's freeware `UnRAR64.dll`.
+
+### Verification
+- Expanded automated test suite to **16 tests** (adding `ThemeManager` palette/accent verification and Appearance settings JSON round-trip coverage) and visually verified both Dark AMOLED and Crisp Daylight Light Mode rendering.
+
 ## [v2.2.0] - 2026-12-20
 
 ### Highlights

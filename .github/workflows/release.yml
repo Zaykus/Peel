@@ -84,25 +84,56 @@ jobs:
             -p:FileVersion=${{ steps.meta.outputs.file_version }} `
             -o release-build/standalone
 
+      - name: Build Windows Installer (Inno Setup)
+        shell: pwsh
+        run: |
+          $iscc = @(
+            "C:\Program Files (x86)\Inno Setup 6\ISCC.exe",
+            "C:\Program Files\Inno Setup 6\ISCC.exe",
+            "$env:LOCALAPPDATA\Programs\Inno Setup 6\ISCC.exe"
+          ) | Where-Object { Test-Path $_ } | Select-Object -First 1
+
+          if (-not $iscc) {
+            choco install innosetup -y --no-progress
+            $iscc = "C:\Program Files (x86)\Inno Setup 6\ISCC.exe"
+          }
+
+          $srcExe = (Resolve-Path "release-build/standalone/Peel.exe").Path
+          $outDir = Join-Path (Get-Location).Path "release-build/installer"
+          New-Item -ItemType Directory -Force -Path $outDir | Out-Null
+
+          & $iscc `
+            "/DAppVersion=${{ steps.meta.outputs.version }}" `
+            "/DAppFileVersion=${{ steps.meta.outputs.file_version }}" `
+            "/DSourceExe=$srcExe" `
+            "/DOutputDirPath=$outDir" `
+            "installer\Peel.iss"
+          if ($LASTEXITCODE -ne 0) { throw "ISCC failed with exit code $LASTEXITCODE" }
+
       - name: Prepare Release Assets & Organized Release Notes
         shell: pwsh
         run: |
           $tag = "${{ steps.meta.outputs.tag }}"
           New-Item -ItemType Directory -Force -Path release-assets | Out-Null
 
+          $setupName = "Peel-Setup-$tag-win-x64.exe"
           $slimName = "Peel-$tag-win-x64.exe"
           $standaloneName = "Peel-$tag-win-x64-standalone.exe"
 
+          Copy-Item "release-build/installer/$setupName" "release-assets/$setupName"
           Copy-Item "release-build/slim/Peel.exe" "release-assets/$slimName"
           Copy-Item "release-build/standalone/Peel.exe" "release-assets/$standaloneName"
 
+          $setupHash = (Get-FileHash "release-assets/$setupName" -Algorithm SHA256).Hash.ToLowerInvariant()
           $slimHash = (Get-FileHash "release-assets/$slimName" -Algorithm SHA256).Hash.ToLowerInvariant()
           $standaloneHash = (Get-FileHash "release-assets/$standaloneName" -Algorithm SHA256).Hash.ToLowerInvariant()
 
-          $slimSize = "{0:N1} KB" -f ((Get-Item "release-assets/$slimName").Length / 1KB)
+          $setupSize = "{0:N1} MB" -f ((Get-Item "release-assets/$setupName").Length / 1MB)
+          $slimSize = "{0:N1} MB" -f ((Get-Item "release-assets/$slimName").Length / 1MB)
           $standaloneSize = "{0:N1} MB" -f ((Get-Item "release-assets/$standaloneName").Length / 1MB)
 
           @(
+            "$setupHash  $setupName"
             "$slimHash  $slimName"
             "$standaloneHash  $standaloneName"
           ) | Set-Content -Path "release-assets/SHA256SUMS.txt" -Encoding UTF8
@@ -122,13 +153,14 @@ jobs:
           $lines = @(
             "## Downloads & Verification",
             "",
-            "| File | Size | Requirements | SHA-256 |",
+            "| File | Size | Type / Requirements | SHA-256 |",
             "|---|---|---|---|",
-            "| ${bt}$slimName${bt} | $slimSize | Windows 10/11 x64 + .NET 8 Desktop Runtime | ${bt}$slimHash${bt} |",
-            "| ${bt}$standaloneName${bt} | $standaloneSize | **Zero prerequisites** (self-contained Windows x64) | ${bt}$standaloneHash${bt} |",
-            "| ${bt}SHA256SUMS.txt${bt} | — | Checksum manifest for both builds | — |",
+            "| **${bt}$setupName${bt}** | $setupSize | **Windows Installer (Recommended)** — zero prerequisites, Start Menu, optional Desktop shortcut & Explorer right-click menu | ${bt}$setupHash${bt} |",
+            "| ${bt}$slimName${bt} | $slimSize | Portable Slim — requires .NET 8 Desktop Runtime | ${bt}$slimHash${bt} |",
+            "| ${bt}$standaloneName${bt} | $standaloneSize | Portable Standalone — **zero prerequisites** (self-contained Windows x64) | ${bt}$standaloneHash${bt} |",
+            "| ${bt}SHA256SUMS.txt${bt} | — | Checksum manifest for all builds | — |",
             "",
-            "> Both executables bundle RARLAB's official EV-signed ${bt}UnRAR64.dll${bt} and Peel's built-in ${bt}.zip${bt} engine. 7-Zip is auto-detected for ${bt}.7z${bt}, ${bt}.tar${bt}, ${bt}.gz${bt}, ${bt}.bz2${bt}, ${bt}.xz${bt}, ${bt}.iso${bt}, ${bt}.cab${bt}, and ${bt}.wim${bt} archives.",
+            "> All builds bundle RARLAB's official EV-signed ${bt}UnRAR64.dll${bt}, static ${bt}Inter${bt} + ${bt}JetBrains Mono${bt} fonts, and Peel's built-in ${bt}.zip${bt} engine. 7-Zip is auto-detected for ${bt}.7z${bt}, ${bt}.tar${bt}, ${bt}.gz${bt}, ${bt}.bz2${bt}, ${bt}.xz${bt}, ${bt}.iso${bt}, ${bt}.cab${bt}, and ${bt}.wim${bt} archives.",
             "",
             "---",
             "",
@@ -151,6 +183,7 @@ jobs:
           if ($LASTEXITCODE -eq 0) { $exists = $true }
 
           $files = @(
+            "release-assets/Peel-Setup-$tag-win-x64.exe",
             "release-assets/Peel-$tag-win-x64.exe",
             "release-assets/Peel-$tag-win-x64-standalone.exe",
             "release-assets/SHA256SUMS.txt"

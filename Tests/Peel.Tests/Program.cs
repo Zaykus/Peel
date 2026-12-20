@@ -77,6 +77,7 @@ internal static class Program
             await RunTest("09. Single-Instance Named Pipe IPC multi-file forwarding", TestSingleInstanceIpcAsync);
             await RunTest("10. Batch Queue Runner (mixed RAR + ZIP + skipped encrypted item resilience)", () => TestBatchQueueAsync(tempRoot));
             await RunTest("11. Explorer Context Menu (Install, ISO safe-verb check, Uninstall)", TestContextMenu);
+            await RunTest("12. LocalFileBrowser (O(N) multi-part folding, gap warnings, archivesOnly, breadcrumbs)", () => TestLocalFileBrowserAsync(tempRoot));
         }
         finally
         {
@@ -497,6 +498,50 @@ internal static class Program
             else
                 ContextMenuManager.Uninstall();
         }
+    }
+
+    private static async Task TestLocalFileBrowserAsync(string tempRoot)
+    {
+        string dir = Path.Combine(tempRoot, "browser_test");
+        Directory.CreateDirectory(dir);
+        Directory.CreateDirectory(Path.Combine(dir, "SubFolderA"));
+        Directory.CreateDirectory(Path.Combine(dir, "SubFolderB"));
+
+        // 1. Modern 3-part RAR set (folds into 1 row, 3 parts, combined size)
+        await File.WriteAllBytesAsync(Path.Combine(dir, "Game.part1.rar"), new byte[1000]);
+        await File.WriteAllBytesAsync(Path.Combine(dir, "Game.part2.rar"), new byte[2000]);
+        await File.WriteAllBytesAsync(Path.Combine(dir, "Game.part3.rar"), new byte[3000]);
+
+        // 2. Gapped multi-part RAR set (part1 + part3 -> missing part2 warning!)
+        await File.WriteAllBytesAsync(Path.Combine(dir, "Broken.part1.rar"), new byte[500]);
+        await File.WriteAllBytesAsync(Path.Combine(dir, "Broken.part3.rar"), new byte[500]);
+
+        // 3. Split 7z set (.7z.001 + .7z.002)
+        await File.WriteAllBytesAsync(Path.Combine(dir, "Pack.7z.001"), new byte[700]);
+        await File.WriteAllBytesAsync(Path.Combine(dir, "Pack.7z.002"), new byte[800]);
+
+        // 4. Plain non-archive file (hidden when archivesOnly=true)
+        await File.WriteAllTextAsync(Path.Combine(dir, "readme.txt"), "not an archive");
+
+        var onlyArcs = await LocalFileBrowser.EnumerateDirectoryAsync(dir, archivesOnly: true, CancellationToken.None);
+        Assert(onlyArcs.Count(i => i.IsDirectory) == 2, $"Expected 2 subfolders, got {onlyArcs.Count(i => i.IsDirectory)}");
+        Assert(onlyArcs.Count(i => i.IsArchive) == 3, $"Expected 3 folded archive sets, got {onlyArcs.Count(i => i.IsArchive)}");
+        Assert(!onlyArcs.Any(i => i.DisplayName == "readme.txt"), "readme.txt should be hidden when archivesOnly=true");
+
+        var game = onlyArcs.First(i => i.DisplayName == "Game.part1.rar");
+        Assert(game.PartCount == 3 && game.TotalSizeBytes == 6000 && !game.HasGapWarning, "Game.part1.rar folding mismatch");
+
+        var broken = onlyArcs.First(i => i.DisplayName == "Broken.part1.rar");
+        Assert(broken.PartCount == 2 && broken.HasGapWarning, "Broken.part1.rar gap warning missing");
+
+        var pack = onlyArcs.First(i => i.DisplayName == "Pack.7z.001");
+        Assert(pack.PartCount == 2 && pack.FormatBadge == "7Z" && pack.TotalSizeBytes == 1500, "Pack.7z.001 folding mismatch");
+
+        var allItems = await LocalFileBrowser.EnumerateDirectoryAsync(dir, archivesOnly: false, CancellationToken.None);
+        Assert(allItems.Any(i => i.DisplayName == "readme.txt" && !i.IsArchive), "readme.txt missing when archivesOnly=false");
+
+        var crumbs = LocalFileBrowser.BuildBreadcrumbs(dir);
+        Assert(crumbs.Count >= 3 && crumbs[^1].IsLast && crumbs[^1].Label == "browser_test", "Breadcrumbs mismatch");
     }
 
     private static void Run7z(string exe, string args)

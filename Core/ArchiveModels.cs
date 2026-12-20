@@ -139,6 +139,24 @@ public sealed class ArchiveEntry : INotifyPropertyChanged
     public string ModifiedDisplay => ModifiedUtc?.ToLocalTime().ToString("yyyy-MM-dd HH:mm") ?? "";
     public string CrcDisplay => IsDirectory || Crc32 == 0 ? "" : Crc32.ToString("X8");
     public string LockDisplay => IsEncrypted ? "Locked" : "";
+    public string DirectoryPrefix
+    {
+        get
+        {
+            string norm = RelativePath.Replace('/', '\\');
+            int idx = norm.LastIndexOf('\\');
+            return idx >= 0 ? norm[..(idx + 1)] : "";
+        }
+    }
+    public string FileNameOnly
+    {
+        get
+        {
+            string norm = RelativePath.Replace('/', '\\');
+            int idx = norm.LastIndexOf('\\');
+            return idx >= 0 ? norm[(idx + 1)..] : norm;
+        }
+    }
     public string TypeDisplay => IsDirectory
         ? "DIR"
         : (Path.GetExtension(RelativePath).TrimStart('.').ToUpperInvariant() is { Length: > 0 } ext ? ext : "FILE");
@@ -196,6 +214,7 @@ public sealed class DriveSpaceItem : INotifyPropertyChanged
     public string FullnessLevel => UsedPercent >= 92.0 ? "Critical" : (UsedPercent >= 80.0 ? "Warning" : "Normal");
     public string FreeOfTotalText => $"{FormatHelper.FormatBytes(FreeBytes)} / {FormatHelper.FormatBytes(TotalBytes)}";
     public string FreeBytesText => $"{FormatHelper.FormatBytes(FreeBytes)} free";
+    public string DriveToolTip => $"{DriveRoot} ({FileSystem}) — {FreeOfTotalText} free · Click to browse";
 
     public event PropertyChangedEventHandler? PropertyChanged;
     private void NotifyAll()
@@ -207,6 +226,7 @@ public sealed class DriveSpaceItem : INotifyPropertyChanged
         PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(nameof(FullnessLevel)));
         PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(nameof(FreeOfTotalText)));
         PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(nameof(FreeBytesText)));
+        PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(nameof(DriveToolTip)));
     }
 }
 

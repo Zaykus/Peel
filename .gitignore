@@ -3,6 +3,10 @@ bin/
 obj/
 dist/
 dist-selfcontained/
+dist-standalone/
+dist-installer/
+release-build/
+release-assets/
 publish/
 artifacts/
 

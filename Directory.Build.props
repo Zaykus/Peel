@@ -1,0 +1,7 @@
+<Project>
+  <PropertyGroup>
+    <!-- Repository uses SHA-256 Git object format; disable SHA-1-only SourceLink validation -->
+    <EnableSourceControlManagerQueries>false</EnableSourceControlManagerQueries>
+    <IncludeSourceRevisionInInformationalVersion>false</IncludeSourceRevisionInInformationalVersion>
+  </PropertyGroup>
+</Project>

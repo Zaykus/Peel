@@ -12,6 +12,26 @@ public partial class App : Application
     {
         base.OnStartup(e);
 
+        // Headless CLI hooks for Windows Installer / Uninstaller (silent, zero UI window)
+        if (e.Args.Any(a => a.Equals("--install-context-menu", StringComparison.OrdinalIgnoreCase)))
+        {
+            try { ContextMenuManager.Install(includeOptionalIsoAnd001: false); Shutdown(0); }
+            catch { Shutdown(1); }
+            return;
+        }
+        if (e.Args.Any(a => a.Equals("--install-context-menu-all", StringComparison.OrdinalIgnoreCase)))
+        {
+            try { ContextMenuManager.Install(includeOptionalIsoAnd001: true); Shutdown(0); }
+            catch { Shutdown(1); }
+            return;
+        }
+        if (e.Args.Any(a => a.Equals("--uninstall-context-menu", StringComparison.OrdinalIgnoreCase)))
+        {
+            try { ContextMenuManager.Uninstall(); Shutdown(0); }
+            catch { Shutdown(1); }
+            return;
+        }
+
         var payload = SingleInstanceIpc.ParseArgs(e.Args);
         bool allowMulti = e.Args.Any(a => a.Equals("--allow-multi", StringComparison.OrdinalIgnoreCase));
 

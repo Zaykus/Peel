@@ -2,6 +2,23 @@
 
 All notable changes to **Peel** are documented in this file.
 
+## [v2.1.0] - 2026-12-20
+
+### Highlights
+- **Windows Setup Installer (`Peel-Setup-v2.1.0-win-x64.exe`):** Full Inno Setup installer bundling the self-contained zero-prerequisite executable with Start Menu & optional Desktop shortcuts, per-user default install (zero UAC friction, optional All-Users install), automatic Windows Explorer right-click menu setup (`--install-context-menu`), and clean removal on uninstall (`--uninstall-context-menu`).
+- **Built-In Explorer Home & Quick Pick (`Browse PC`):** Peel now opens directly into a live PC file browser instead of an empty dropzone — auto-detecting archives across `Downloads\Compressed`, `Downloads`, `Desktop`, and `Documents`, with 1-click Quick Access pills, clickable sidebar drives (`C:\`, `D:\`), clickable breadcrumbs (`Ctrl+L` editable path bar), inline filtering (`/`), and an `Archives only` toggle.
+- **Single-Pass Multi-Part Volume Folding:** Multi-volume sets (`.part1..N.rar`, `.r00`–`.z99`, `.7z.001`, `.z01`) fold into a single clean row showing combined size, part count badge, amber missing-part gap warnings, 1-click **Open**, and checkbox multi-select straight into **Batch Queue**.
+- **Bundled Static Typography (`Inter` + `JetBrains Mono`):** Eliminated Windows 10 legacy `Segoe UI`/`Consolas` fallback by embedding static TTF weights with explicit `PeelWindowStyle` (`TextFormattingMode="Display"` for UI, `"Ideal"` for large titles, tabular numerals on all KPIs).
+
+### UI & UX Polish
+- **Fixed Two Silent WPF Styling Bugs:** Applied `PeelWindowStyle` explicitly to `MainWindow`, `ConfirmDialog`, and `PasswordDialog` (fixing font inheritance) and removed a global `TextBlock` foreground override so unselected nav items and ghost buttons display proper visual hierarchy.
+- **Workspace & Space Planner Refinements:** Unified *Loaded Archive* metrics into a single hairline-divided strip, aligned all 4 strategy toggles cleanly down the right column, visually dimmed *Verify CRC32 Before Deleting* when Keep mode is active, matched left/right Bento card heights with bottom-pinned CTAs, replaced identical multi-bar charts on single-volume/tiny-delta archives with a clean **Drive Impact** bar, and switched top-right KPI to **Disk Needed** when space is ample.
+- **Archive Explorer & Chrome Polish:** Merged the filter toolbar directly into the `DataGrid` card (eliminating double borders), added a master Select-All header checkbox, styled paths in two-tone `folder\` + **filename**, right-aligned `SIZE`/`PACKED` column headers, narrowed sidebar to `228px` with compact `XX.X GiB free` clickable drive cards, slimmed the bottom dock to `36px`, hid the `Output` button until the folder exists, rebound Activity Console toggle to `Ctrl+J` (freeing `Ctrl+L` for the path bar), and added direct folder CLI/drag-drop support (`Peel.exe "D:\Downloads"`).
+- **Problem-First Documentation:** Rewrote `README.md` to lead directly with low-space multi-part extraction instead of UI theme colors.
+
+### Verification
+- Expanded the automated reliability suite to **12 tests** (adding `LocalFileBrowser` single-pass volume folding, gap detection, `archivesOnly` filtering, and breadcrumb coverage).
+
 ## [v2.0.0] - 2026-12-20
 
 ### Highlights

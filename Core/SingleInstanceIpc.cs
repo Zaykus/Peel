@@ -94,7 +94,7 @@ public sealed class SingleInstanceIpc : IDisposable
             else if (arg.Equals("--browse", StringComparison.OrdinalIgnoreCase)) mode = "browse";
             else if (arg.Equals("--verify", StringComparison.OrdinalIgnoreCase)) mode = "verify";
             else if (arg.Equals("--smart-extract", StringComparison.OrdinalIgnoreCase)) mode = "smart-extract";
-            else if (!arg.StartsWith("--") && File.Exists(arg)) files.Add(Path.GetFullPath(arg));
+            else if (!arg.StartsWith("--") && (File.Exists(arg) || Directory.Exists(arg))) files.Add(Path.GetFullPath(arg));
         }
         return new LaunchPayload(mode, files);
     }

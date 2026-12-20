@@ -12,11 +12,11 @@
     <ApplicationManifest>app.manifest</ApplicationManifest>
     <AssemblyName>Peel</AssemblyName>
     <RootNamespace>Peel</RootNamespace>
-    <Version>2.0.0</Version>
-    <FileVersion>2.0.0.0</FileVersion>
+    <Version>2.1.0</Version>
+    <FileVersion>2.1.0.0</FileVersion>
     <Product>Peel</Product>
     <Company>Peel</Company>
-    <Description>In-place AMOLED archive unpacker with volume-by-volume stream deletion and overflow staging</Description>
+    <Description>Extract massive multi-part RAR archives without needing 2x free disk space</Description>
     <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
     <PublishSingleFile>true</PublishSingleFile>
     <DebugType>none</DebugType>
@@ -29,6 +29,7 @@
     <None Remove="Tests\**" />
     <EmbeddedResource Include="Assets\UnRAR64.dll" LogicalName="Peel.Assets.UnRAR64.dll" />
     <Resource Include="Assets\app.ico" />
+    <Resource Include="Assets\Fonts\*.ttf" />
   </ItemGroup>
 
 </Project>

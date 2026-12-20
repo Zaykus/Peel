@@ -7,7 +7,7 @@
         MaxHeight="520"
         WindowStartupLocation="CenterOwner"
         ResizeMode="NoResize"
-        Background="#000000">
+        Style="{StaticResource PeelWindowStyle}">
 
     <shell:WindowChrome.WindowChrome>
         <shell:WindowChrome CaptionHeight="38" CornerRadius="0" GlassFrameThickness="0" ResizeBorderThickness="0" />
@@ -42,7 +42,7 @@
                 <TextBlock x:Name="MessageText" Text="" TextWrapping="Wrap" FontSize="13" Foreground="#E4E4E7" LineHeight="20" />
 
                 <Border x:Name="DetailBox" Style="{StaticResource InnerTile}" Margin="0,14,0,0" Visibility="Collapsed">
-                    <TextBlock x:Name="DetailText" Text="" TextWrapping="Wrap" FontFamily="Cascadia Mono, Consolas" FontSize="11.5"
+                    <TextBlock x:Name="DetailText" Text="" TextWrapping="Wrap" FontFamily="{StaticResource FontMono}" FontSize="11.5"
                                Foreground="#A1A1AA" LineHeight="18" />
                 </Border>
 

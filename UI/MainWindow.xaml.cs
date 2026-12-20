@@ -28,8 +28,15 @@ public partial class MainWindow : Window
     private readonly ObservableCollection<DriveSpaceItem> _drives = new();
     private readonly ObservableCollection<ArchiveEntry> _filteredEntries = new();
     private readonly ObservableCollection<QueueItem> _queue = new();
+    private readonly ObservableCollection<QuickPlaceItem> _quickPlaces = new();
+    private readonly ObservableCollection<LocalBrowserItem> _visibleBrowserItems = new();
+    private readonly List<LocalBrowserItem> _allBrowserItems = new();
+    private readonly Stack<string> _homeBackStack = new();
+    private readonly Stack<string> _homeForwardStack = new();
+
     private readonly DispatcherTimer _driveTimer;
     private readonly DispatcherTimer _filterDebounceTimer;
+    private readonly DispatcherTimer _homeFilterDebounceTimer;
     private readonly DispatcherTimer _ipcDebounceTimer;
     private readonly List<LaunchPayload> _pendingIpcPayloads = new();
 
@@ -38,10 +45,13 @@ public partial class MainWindow : Window
     private SpacePlan? _currentPlan;
     private ExtractionSummary? _lastSummary;
     private string? _currentPassword;
+    private string _currentBrowsePath = "__DETECTED__";
     private CancellationTokenSource? _activeCts;
+    private CancellationTokenSource? _homeScanCts;
     private bool _isBusy;
     private bool _suppressDestEvents;
     private bool _suppressSelectionRecalc;
+    private bool _suppressHomeFilter;
     private bool _userToggledDeleteManually;
     private string _baseDestFolder = "";
     private int _logLineCount;
@@ -55,6 +65,8 @@ public partial class MainWindow : Window
         _startupPayload = startupPayload ?? new LaunchPayload("open", new List<string>());
 
         DriveSpaceList.ItemsSource = _drives;
+        QuickPlacesList.ItemsSource = _quickPlaces;
+        HomeBrowserGrid.ItemsSource = _visibleBrowserItems;
         EntriesGrid.ItemsSource = _filteredEntries;
         QueueGrid.ItemsSource = _queue;
         _queue.CollectionChanged += (_, _) => UpdateQueueBadge();
@@ -64,6 +76,9 @@ public partial class MainWindow : Window
 
         _filterDebounceTimer = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(120) };
         _filterDebounceTimer.Tick += (_, _) => { _filterDebounceTimer.Stop(); ApplyEntryFilter(); };
+
+        _homeFilterDebounceTimer = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(100) };
+        _homeFilterDebounceTimer.Tick += (_, _) => { _homeFilterDebounceTimer.Stop(); ApplyHomeFilter(); };
 
         _ipcDebounceTimer = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(260) };
         _ipcDebounceTimer.Tick += async (_, _) =>
@@ -86,9 +101,18 @@ public partial class MainWindow : Window
         InitializeEngineStatuses();
         RefreshContextMenuStatus();
         RefreshRecentArchivesUi();
+        PopulateQuickPlaces();
 
         if (_startupPayload.Files.Count > 0)
+        {
             await HandleLaunchPayloadAsync(_startupPayload);
+            // Still warm detected badge silently in background
+            _ = WarmDetectedCountBadgeAsync();
+        }
+        else
+        {
+            await InitializeHomeBrowserStartupAsync();
+        }
     }
 
     private void LoadAndApplySettings()
@@ -213,6 +237,14 @@ public partial class MainWindow : Window
     {
         if (payload.Files.Count == 0) return;
 
+        // If launched or dropped with a folder, open it straight in Browse PC!
+        if (payload.Files.Count == 1 && Directory.Exists(payload.Files[0]))
+        {
+            NavHome.IsChecked = true;
+            await NavigateHomeAsync(payload.Files[0], pushHistory: false);
+            return;
+        }
+
         // Deduplicate sibling volume sets (e.g. user selected part1..part4 in Explorer!)
         var distinctPrimaries = payload.Files
             .Where(File.Exists)
@@ -328,17 +360,27 @@ public partial class MainWindow : Window
 
     private void Nav_Checked(object sender, RoutedEventArgs e)
     {
-        if (ViewExtract == null) return;
+        if (ViewHome == null || ViewExtract == null) return;
+        ViewHome.Visibility = NavHome.IsChecked == true ? Visibility.Visible : Visibility.Collapsed;
         ViewExtract.Visibility = NavExtract.IsChecked == true ? Visibility.Visible : Visibility.Collapsed;
         ViewBrowse.Visibility = NavBrowse.IsChecked == true ? Visibility.Visible : Visibility.Collapsed;
         ViewQueue.Visibility = NavQueue.IsChecked == true ? Visibility.Visible : Visibility.Collapsed;
         ViewSettings.Visibility = NavSettings.IsChecked == true ? Visibility.Visible : Visibility.Collapsed;
     }
 
+    private void NavToHome_Click(object sender, RoutedEventArgs e) => NavHome.IsChecked = true;
     private void NavToExtract_Click(object sender, RoutedEventArgs e) => NavExtract.IsChecked = true;
     private void NavToBrowse_Click(object sender, RoutedEventArgs e) => NavBrowse.IsChecked = true;
     private void NavToQueue_Click(object sender, RoutedEventArgs e) => NavQueue.IsChecked = true;
     private void NavToSettings_Click(object sender, RoutedEventArgs e) => NavSettings.IsChecked = true;
+
+    private void ChangeArchive_Click(object sender, RoutedEventArgs e) => NavHome.IsChecked = true;
+
+    private void FocusPathBar_Click(object sender, RoutedEventArgs e)
+    {
+        NavHome.IsChecked = true;
+        EnterPathEditMode();
+    }
 
     private void ToggleConsole_Click(object sender, RoutedEventArgs e)
     {
@@ -357,13 +399,552 @@ public partial class MainWindow : Window
                 case Key.O: OpenArchive_Click(sender, e); e.Handled = true; break;
                 case Key.T: VerifyOnly_Click(sender, e); e.Handled = true; break;
                 case Key.E: StartExtract_Click(sender, e); e.Handled = true; break;
-                case Key.L: ToggleConsole_Click(sender, e); e.Handled = true; break;
+                case Key.L: FocusPathBar_Click(sender, e); e.Handled = true; break;
+                case Key.J: ToggleConsole_Click(sender, e); e.Handled = true; break;
             }
+        }
+        else if (Keyboard.Modifiers == ModifierKeys.Alt && NavHome.IsChecked == true)
+        {
+            if (e.SystemKey == Key.Left) { HomeBack_Click(sender, e); e.Handled = true; }
+            else if (e.SystemKey == Key.Right) { HomeForward_Click(sender, e); e.Handled = true; }
         }
         else if (e.Key == Key.F5)
         {
             RefreshDrives_Click(sender, e);
+            if (NavHome.IsChecked == true) HomeRefresh_Click(sender, e);
             e.Handled = true;
+        }
+        else if (e.Key == Key.OemQuestion && Keyboard.Modifiers == ModifierKeys.None
+                 && NavHome.IsChecked == true && Keyboard.FocusedElement is not TextBox)
+        {
+            HomeFilterBox.Focus();
+            HomeFilterBox.SelectAll();
+            e.Handled = true;
+        }
+    }
+
+    // ==================== BROWSE PC (LIVE EXPLORER & QUICK-PICK HOME) ====================
+
+    private void PopulateQuickPlaces()
+    {
+        _quickPlaces.Clear();
+        foreach (var place in LocalFileBrowser.GetQuickAccessPlaces())
+            _quickPlaces.Add(place);
+    }
+
+    private async Task WarmDetectedCountBadgeAsync()
+    {
+        try
+        {
+            var detected = await LocalFileBrowser.ScanDetectedArchivesAsync(CancellationToken.None);
+            UpdateDetectedBadge(detected.Count);
+        }
+        catch { }
+    }
+
+    private void UpdateDetectedBadge(int count)
+    {
+        NavHomeBadge.Visibility = count > 0 ? Visibility.Visible : Visibility.Collapsed;
+        NavHomeBadgeText.Text = count.ToString();
+    }
+
+    private async Task InitializeHomeBrowserStartupAsync()
+    {
+        try
+        {
+            HomeLoadingOverlay.Visibility = Visibility.Visible;
+            var detected = await LocalFileBrowser.ScanDetectedArchivesAsync(CancellationToken.None);
+            UpdateDetectedBadge(detected.Count);
+
+            if (detected.Count > 0)
+            {
+                _currentBrowsePath = "__DETECTED__";
+                UpdateHomeChromeForPath("__DETECTED__");
+                BindHomeItems(detected);
+                HomeLoadingOverlay.Visibility = Visibility.Collapsed;
+                return;
+            }
+        }
+        catch { }
+
+        // No archives auto-detected — land immediately in Downloads (or C:\) so live folders are ready!
+        string userProfile = Environment.GetFolderPath(Environment.SpecialFolder.UserProfile);
+        string downloads = Path.Combine(userProfile, "Downloads");
+        string fallback = Directory.Exists(downloads)
+            ? downloads
+            : (_drives.FirstOrDefault()?.DriveRoot ?? @"C:\");
+        await NavigateHomeAsync(fallback, pushHistory: false);
+    }
+
+    private async Task NavigateHomeAsync(string targetPath, bool pushHistory = true)
+    {
+        if (string.IsNullOrWhiteSpace(targetPath)) return;
+
+        bool isSpecial = targetPath is "__DETECTED__" or "__RECENT__";
+        if (!isSpecial)
+        {
+            try { targetPath = Path.GetFullPath(targetPath); } catch { }
+            if (!Directory.Exists(targetPath))
+            {
+                ShowToast($"Folder not found: {targetPath}", DialogTone.Warning);
+                return;
+            }
+        }
+
+        if (pushHistory && !string.IsNullOrWhiteSpace(_currentBrowsePath)
+            && !string.Equals(_currentBrowsePath, targetPath, StringComparison.OrdinalIgnoreCase))
+        {
+            _homeBackStack.Push(_currentBrowsePath);
+            _homeForwardStack.Clear();
+        }
+
+        _currentBrowsePath = targetPath;
+        ExitPathEditMode();
+        UpdateHomeChromeForPath(targetPath);
+
+        _suppressHomeFilter = true;
+        HomeFilterBox.Text = "";
+        HomeFilterPlaceholder.Visibility = Visibility.Visible;
+        _suppressHomeFilter = false;
+
+        _homeScanCts?.Cancel();
+        _homeScanCts?.Dispose();
+        _homeScanCts = new CancellationTokenSource();
+        var ct = _homeScanCts.Token;
+
+        HomeLoadingOverlay.Visibility = Visibility.Visible;
+        try
+        {
+            List<LocalBrowserItem> items;
+            if (targetPath == "__DETECTED__")
+            {
+                items = await LocalFileBrowser.ScanDetectedArchivesAsync(ct);
+                UpdateDetectedBadge(items.Count);
+            }
+            else if (targetPath == "__RECENT__")
+            {
+                items = await Task.Run(() => LocalFileBrowser.BuildRecentBrowserItems(_settings.RecentArchives), ct);
+            }
+            else
+            {
+                bool archivesOnly = HomeArchivesOnlyToggle.IsChecked == true;
+                items = await LocalFileBrowser.EnumerateDirectoryAsync(targetPath, archivesOnly, ct);
+            }
+
+            if (ct.IsCancellationRequested) return;
+            BindHomeItems(items);
+        }
+        catch (OperationCanceledException) { }
+        catch (Exception ex)
+        {
+            AppendLog($"Browse error ({targetPath}): {ex.Message}");
+            BindHomeItems(new List<LocalBrowserItem>());
+        }
+        finally
+        {
+            if (!ct.IsCancellationRequested)
+                HomeLoadingOverlay.Visibility = Visibility.Collapsed;
+        }
+    }
+
+    private void UpdateHomeChromeForPath(string path)
+    {
+        bool isSpecial = path is "__DETECTED__" or "__RECENT__";
+        HomeBackBtn.IsEnabled = _homeBackStack.Count > 0;
+        HomeForwardBtn.IsEnabled = _homeForwardStack.Count > 0;
+        HomeArchivesOnlyToggle.Visibility = isSpecial ? Visibility.Collapsed : Visibility.Visible;
+
+        bool canGoUp = false;
+        if (!isSpecial)
+        {
+            try { canGoUp = Directory.GetParent(path.TrimEnd('\\')) != null; } catch { }
+        }
+        HomeUpBtn.IsEnabled = canGoUp;
+
+        HomeBreadcrumbList.ItemsSource = LocalFileBrowser.BuildBreadcrumbs(path);
+        HomeBreadcrumbScroll.ScrollToRightEnd();
+
+        foreach (var p in _quickPlaces)
+        {
+            string normP = p.IsSpecial ? p.TargetPath : p.TargetPath.TrimEnd('\\');
+            string normCur = isSpecial ? path : path.TrimEnd('\\');
+            p.IsActive = string.Equals(normP, normCur, StringComparison.OrdinalIgnoreCase);
+        }
+    }
+
+    private void BindHomeItems(List<LocalBrowserItem> items)
+    {
+        _allBrowserItems.Clear();
+        _allBrowserItems.AddRange(items);
+        ApplyHomeFilter();
+    }
+
+    private void ApplyHomeFilter()
+    {
+        _visibleBrowserItems.Clear();
+        string q = HomeFilterBox.Text?.Trim() ?? "";
+        HomeFilterPlaceholder.Visibility = string.IsNullOrEmpty(q) ? Visibility.Visible : Visibility.Collapsed;
+
+        int archives = 0;
+        int folders = 0;
+        foreach (var item in _allBrowserItems)
+        {
+            if (string.IsNullOrEmpty(q)
+                || item.DisplayName.Contains(q, StringComparison.OrdinalIgnoreCase)
+                || item.FormatBadge.Contains(q, StringComparison.OrdinalIgnoreCase)
+                || item.LocationHint.Contains(q, StringComparison.OrdinalIgnoreCase))
+            {
+                _visibleBrowserItems.Add(item);
+                if (item.IsDirectory) folders++;
+                else if (item.IsArchive) archives++;
+            }
+        }
+
+        UpdateHomeSelectionSummary();
+
+        if (_visibleBrowserItems.Count == 0)
+        {
+            HomeEmptyState.Visibility = Visibility.Visible;
+            if (!string.IsNullOrEmpty(q))
+            {
+                HomeEmptyTitle.Text = $"No matches for \"{q}\"";
+                HomeEmptyDesc.Text = "Try clearing the filter or browsing a different folder.";
+                HomeEmptyActionBtn.Content = "Clear Filter";
+            }
+            else if (_currentBrowsePath == "__DETECTED__")
+            {
+                HomeEmptyTitle.Text = "No archives detected in Quick Access folders";
+                HomeEmptyDesc.Text = "Browse your drives above or drop any archive onto this window.";
+                HomeEmptyActionBtn.Content = "Browse Downloads";
+            }
+            else if (_currentBrowsePath == "__RECENT__")
+            {
+                HomeEmptyTitle.Text = "No recent archives yet";
+                HomeEmptyDesc.Text = "Archives you inspect or unpack appear here for 1-click access.";
+                HomeEmptyActionBtn.Content = "Browse Downloads";
+            }
+            else if (HomeArchivesOnlyToggle.IsChecked == true)
+            {
+                HomeEmptyTitle.Text = "No archives in this folder";
+                HomeEmptyDesc.Text = "Toggle off 'Archives only' to see all files, or pick another folder.";
+                HomeEmptyActionBtn.Content = "Show All Files";
+            }
+            else
+            {
+                HomeEmptyTitle.Text = "This folder is empty";
+                HomeEmptyDesc.Text = "Drop archive files anywhere or navigate to another drive.";
+                HomeEmptyActionBtn.Content = "Go Up One Folder";
+            }
+        }
+        else
+        {
+            HomeEmptyState.Visibility = Visibility.Collapsed;
+        }
+
+        string countText = _currentBrowsePath switch
+        {
+            "__DETECTED__" => $"{archives} archive set(s) detected across Quick Access",
+            "__RECENT__" => $"{archives} recent archive(s)",
+            _ => $"{archives} archive set(s) · {folders} folder(s)"
+        };
+        HomeSummaryText.Text = $"{countText}  ·  Click Open or double-click any row, or drop files anywhere";
+    }
+
+    private void UpdateHomeSelectionSummary()
+    {
+        int selected = _allBrowserItems.Count(i => i.IsArchive && i.IsSelected);
+        if (selected > 0)
+        {
+            HomeQueueSelectedBtn.Visibility = Visibility.Visible;
+            HomeQueueSelectedLabel.Text = $"Queue Selected ({selected})";
+        }
+        else
+        {
+            HomeQueueSelectedBtn.Visibility = Visibility.Collapsed;
+        }
+    }
+
+    private async Task ActivateBrowserItemAsync(LocalBrowserItem item, bool openInExplorerTab = false)
+    {
+        if (item.IsDirectory)
+        {
+            await NavigateHomeAsync(item.PrimaryPath);
+            return;
+        }
+
+        if (!File.Exists(item.PrimaryPath))
+        {
+            ShowToast("File no longer exists — refreshing folder.", DialogTone.Warning);
+            await NavigateHomeAsync(_currentBrowsePath, pushHistory: false);
+            return;
+        }
+
+        if (openInExplorerTab) NavBrowse.IsChecked = true;
+        else NavExtract.IsChecked = true;
+
+        await LoadArchiveAsync(item.PrimaryPath);
+    }
+
+    private async void HomeBack_Click(object sender, RoutedEventArgs e)
+    {
+        if (_homeBackStack.Count == 0) return;
+        string prev = _homeBackStack.Pop();
+        _homeForwardStack.Push(_currentBrowsePath);
+        await NavigateHomeAsync(prev, pushHistory: false);
+    }
+
+    private async void HomeForward_Click(object sender, RoutedEventArgs e)
+    {
+        if (_homeForwardStack.Count == 0) return;
+        string next = _homeForwardStack.Pop();
+        _homeBackStack.Push(_currentBrowsePath);
+        await NavigateHomeAsync(next, pushHistory: false);
+    }
+
+    private async void HomeUp_Click(object sender, RoutedEventArgs e)
+    {
+        if (_currentBrowsePath is "__DETECTED__" or "__RECENT__") return;
+        try
+        {
+            var parent = Directory.GetParent(_currentBrowsePath.TrimEnd('\\'));
+            if (parent != null) await NavigateHomeAsync(parent.FullName);
+        }
+        catch { }
+    }
+
+    private async void HomeRefresh_Click(object sender, RoutedEventArgs e)
+    {
+        PopulateQuickPlaces();
+        await NavigateHomeAsync(_currentBrowsePath, pushHistory: false);
+    }
+
+    private async void QuickPlace_Click(object sender, RoutedEventArgs e)
+    {
+        if ((sender as FrameworkElement)?.Tag is string target)
+            await NavigateHomeAsync(target);
+    }
+
+    private async void HomeBreadcrumb_Click(object sender, RoutedEventArgs e)
+    {
+        e.Handled = true;
+        if ((sender as FrameworkElement)?.Tag is string target)
+            await NavigateHomeAsync(target);
+    }
+
+    private async void DriveSidebar_Click(object sender, RoutedEventArgs e)
+    {
+        if ((sender as FrameworkElement)?.Tag is string root)
+        {
+            NavHome.IsChecked = true;
+            await NavigateHomeAsync(root);
+        }
+    }
+
+    private void HomePathBar_MouseDown(object sender, MouseButtonEventArgs e)
+    {
+        if (e.OriginalSource is DependencyObject d)
+        {
+            // Don't hijack clicks on breadcrumb buttons
+            var cur = d;
+            while (cur != null && cur != HomePathBarBorder)
+            {
+                if (cur is Button) return;
+                cur = VisualTreeHelper.GetParent(cur);
+            }
+        }
+        EnterPathEditMode();
+    }
+
+    private void EnterPathEditMode()
+    {
+        HomePathInput.Text = _currentBrowsePath is "__DETECTED__" or "__RECENT__"
+            ? Environment.GetFolderPath(Environment.SpecialFolder.UserProfile)
+            : _currentBrowsePath;
+        HomeBreadcrumbScroll.Visibility = Visibility.Collapsed;
+        HomePathInput.Visibility = Visibility.Visible;
+        HomePathInput.Focus();
+        HomePathInput.SelectAll();
+    }
+
+    private void ExitPathEditMode()
+    {
+        HomePathInput.Visibility = Visibility.Collapsed;
+        HomeBreadcrumbScroll.Visibility = Visibility.Visible;
+    }
+
+    private async void HomePathInput_KeyDown(object sender, KeyEventArgs e)
+    {
+        if (e.Key == Key.Enter)
+        {
+            e.Handled = true;
+            string raw = HomePathInput.Text.Trim().Trim('"');
+            ExitPathEditMode();
+            if (File.Exists(raw))
+            {
+                NavExtract.IsChecked = true;
+                await LoadArchiveAsync(raw);
+            }
+            else if (Directory.Exists(raw))
+            {
+                await NavigateHomeAsync(raw);
+            }
+            else
+            {
+                ShowToast($"Path not found: {raw}", DialogTone.Warning);
+            }
+        }
+        else if (e.Key == Key.Escape)
+        {
+            e.Handled = true;
+            ExitPathEditMode();
+        }
+    }
+
+    private void HomePathInput_LostFocus(object sender, RoutedEventArgs e) => ExitPathEditMode();
+
+    private void HomeFilterBox_TextChanged(object sender, TextChangedEventArgs e)
+    {
+        if (_suppressHomeFilter) return;
+        HomeFilterPlaceholder.Visibility = string.IsNullOrEmpty(HomeFilterBox.Text) ? Visibility.Visible : Visibility.Collapsed;
+        _homeFilterDebounceTimer.Stop();
+        _homeFilterDebounceTimer.Start();
+    }
+
+    private void HomeFilterBox_KeyDown(object sender, KeyEventArgs e)
+    {
+        if (e.Key == Key.Escape)
+        {
+            HomeFilterBox.Text = "";
+            HomeBrowserGrid.Focus();
+            e.Handled = true;
+        }
+        else if (e.Key == Key.Down && _visibleBrowserItems.Count > 0)
+        {
+            HomeBrowserGrid.SelectedIndex = 0;
+            HomeBrowserGrid.Focus();
+            e.Handled = true;
+        }
+    }
+
+    private async void HomeArchivesOnly_Changed(object sender, RoutedEventArgs e)
+    {
+        if (!IsLoaded) return;
+        if (_currentBrowsePath is not ("__DETECTED__" or "__RECENT__"))
+            await NavigateHomeAsync(_currentBrowsePath, pushHistory: false);
+    }
+
+    private void HomeRowCheck_Click(object sender, RoutedEventArgs e) => UpdateHomeSelectionSummary();
+
+    private async void HomeRowOpen_Click(object sender, RoutedEventArgs e)
+    {
+        e.Handled = true;
+        if ((sender as FrameworkElement)?.Tag is LocalBrowserItem item)
+            await ActivateBrowserItemAsync(item);
+    }
+
+    private async void HomeBrowserGrid_DoubleClick(object sender, MouseButtonEventArgs e)
+    {
+        if (e.OriginalSource is DependencyObject d)
+        {
+            var cur = d;
+            while (cur != null && cur != HomeBrowserGrid)
+            {
+                if (cur is CheckBox or Button) return;
+                cur = VisualTreeHelper.GetParent(cur);
+            }
+        }
+        if (HomeBrowserGrid.SelectedItem is LocalBrowserItem item)
+            await ActivateBrowserItemAsync(item);
+    }
+
+    private async void HomeBrowserGrid_KeyDown(object sender, KeyEventArgs e)
+    {
+        if (e.Key == Key.Enter && HomeBrowserGrid.SelectedItem is LocalBrowserItem item)
+        {
+            e.Handled = true;
+            await ActivateBrowserItemAsync(item);
+        }
+        else if (e.Key == Key.Back)
+        {
+            e.Handled = true;
+            HomeUp_Click(sender, e);
+        }
+    }
+
+    private async void HomeQueueSelected_Click(object sender, RoutedEventArgs e)
+    {
+        var paths = _allBrowserItems.Where(i => i.IsArchive && i.IsSelected).Select(i => i.PrimaryPath).ToList();
+        if (paths.Count == 0) return;
+
+        foreach (var item in _allBrowserItems) item.IsSelected = false;
+        UpdateHomeSelectionSummary();
+
+        await AddFilesToQueueAsync(paths);
+        NavQueue.IsChecked = true;
+        ShowToast($"Added {paths.Count} archive(s) to Batch Queue", DialogTone.Success);
+    }
+
+    private async void HomeEmptyAction_Click(object sender, RoutedEventArgs e)
+    {
+        if (!string.IsNullOrEmpty(HomeFilterBox.Text))
+        {
+            HomeFilterBox.Text = "";
+            ApplyHomeFilter();
+            return;
+        }
+        if (_currentBrowsePath is "__DETECTED__" or "__RECENT__")
+        {
+            string dl = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.UserProfile), "Downloads");
+            await NavigateHomeAsync(Directory.Exists(dl) ? dl : (_drives.FirstOrDefault()?.DriveRoot ?? @"C:\"));
+            return;
+        }
+        if (HomeArchivesOnlyToggle.IsChecked == true)
+        {
+            HomeArchivesOnlyToggle.IsChecked = false;
+            return;
+        }
+        HomeUp_Click(sender, e);
+    }
+
+    private async void HomeCtxOpen_Click(object sender, RoutedEventArgs e)
+    {
+        if (HomeBrowserGrid.SelectedItem is LocalBrowserItem item)
+            await ActivateBrowserItemAsync(item, openInExplorerTab: false);
+    }
+
+    private async void HomeCtxInspect_Click(object sender, RoutedEventArgs e)
+    {
+        if (HomeBrowserGrid.SelectedItem is LocalBrowserItem item && item.IsArchive)
+            await ActivateBrowserItemAsync(item, openInExplorerTab: true);
+    }
+
+    private async void HomeCtxQueue_Click(object sender, RoutedEventArgs e)
+    {
+        var targets = HomeBrowserGrid.SelectedItems.OfType<LocalBrowserItem>()
+            .Where(i => i.IsArchive).Select(i => i.PrimaryPath).ToList();
+        if (targets.Count == 0) return;
+        await AddFilesToQueueAsync(targets);
+        NavQueue.IsChecked = true;
+        ShowToast($"Added {targets.Count} archive(s) to Batch Queue", DialogTone.Success);
+    }
+
+    private void HomeCtxReveal_Click(object sender, RoutedEventArgs e)
+    {
+        if (HomeBrowserGrid.SelectedItem is LocalBrowserItem item)
+        {
+            if (File.Exists(item.PrimaryPath))
+                Process.Start(new ProcessStartInfo("explorer.exe", $"/select,\"{item.PrimaryPath}\"") { UseShellExecute = true });
+            else if (Directory.Exists(item.PrimaryPath))
+                Process.Start(new ProcessStartInfo("explorer.exe", $"\"{item.PrimaryPath}\"") { UseShellExecute = true });
+        }
+    }
+
+    private void HomeCtxCopyPath_Click(object sender, RoutedEventArgs e)
+    {
+        if (HomeBrowserGrid.SelectedItem is LocalBrowserItem item)
+        {
+            Clipboard.SetText(item.PrimaryPath);
+            ShowToast("Copied full path");
         }
     }
 
@@ -479,7 +1060,10 @@ public partial class MainWindow : Window
 
         if (!installed)
         {
-            CtxDot.Fill = new SolidColorBrush(Color.FromRgb(82, 82, 91));
+            CtxDot.Fill = Brushes.Transparent;
+            CtxDot.Stroke = new SolidColorBrush(Color.FromRgb(82, 82, 91));
+            CtxDot.StrokeThickness = 1.3;
+            CtxMiniStatus.Foreground = new SolidColorBrush(Color.FromRgb(113, 113, 122));
             CtxSettingsPillText.Text = "Not Installed";
             CtxSettingsPillText.Foreground = (Brush)FindResource("TextSecondaryBrush");
             CtxMenuDetailText.Text = $"Status: Not installed\nCurrent executable: {curExe}";
@@ -494,9 +1078,11 @@ public partial class MainWindow : Window
             }
             catch { }
 
+            CtxDot.StrokeThickness = 0;
             CtxDot.Fill = pathMatches
                 ? (Brush)FindResource("StatusOkBrush")
                 : (Brush)FindResource("StatusWarnBrush");
+            CtxMiniStatus.Foreground = (Brush)FindResource("TextSecondaryBrush");
             CtxSettingsPillText.Text = pathMatches ? $"Installed ({count} types)" : "Needs Update";
             CtxSettingsPillText.Foreground = pathMatches
                 ? Brushes.White
@@ -540,7 +1126,9 @@ public partial class MainWindow : Window
     private void UpdateOutputButtonState()
     {
         string dir = !string.IsNullOrWhiteSpace(DestPathBox.Text) ? DestPathBox.Text.Trim() : (_lastSummary?.DestinationFolder ?? "");
-        OpenDestFolderBtn.IsEnabled = !string.IsNullOrWhiteSpace(dir) && Directory.Exists(dir);
+        bool exists = !string.IsNullOrWhiteSpace(dir) && Directory.Exists(dir);
+        OpenDestFolderBtn.Visibility = exists ? Visibility.Visible : Visibility.Collapsed;
+        OpenDestFolderBtn.IsEnabled = exists;
     }
 
     private void AppendLog(string message)
@@ -575,7 +1163,9 @@ public partial class MainWindow : Window
 
         ActivityDot.Fill = busy
             ? (Brush)FindResource("PureWhiteBrush")
-            : new SolidColorBrush(Color.FromRgb(82, 82, 91));
+            : (hasArchive
+                ? (Brush)FindResource("StatusOkBrush")
+                : new SolidColorBrush(Color.FromRgb(82, 82, 91)));
 
         TaskbarProgress.ProgressState = busy ? TaskbarItemProgressState.Normal : TaskbarItemProgressState.None;
         if (!busy) TaskbarProgress.ProgressValue = 0;
@@ -736,7 +1326,6 @@ public partial class MainWindow : Window
             LoadedWorkspace.Visibility = Visibility.Visible;
 
             BrowseEmptyState.Visibility = Visibility.Collapsed;
-            BrowseToolbar.Visibility = Visibility.Visible;
             BrowseGridHost.Visibility = Visibility.Visible;
 
             ArchiveTitleText.Text = Path.GetFileName(info.PrimaryPath);
@@ -833,9 +1422,9 @@ public partial class MainWindow : Window
             _currentPlan = plan;
 
             SpacePlanHeadline.Text = plan.Headline;
-            SpacePlanDetails.Text = plan.Details + (plan.UsesMeasuredVolumeSizes
-                ? " (Exact verified per-volume sizing.)"
-                : " (Includes cluster slack & safety buffer.)");
+            SpacePlanDetails.Text = plan.UsesMeasuredVolumeSizes
+                ? plan.Details + " (Exact verified per-volume sizing.)"
+                : plan.Details;
 
             KpiFreeNow.Text = FormatHelper.FormatBytes(plan.DestFreeNow);
             KpiFreeNowSub.Text = $"on {plan.DestinationDrive}";
@@ -843,8 +1432,24 @@ public partial class MainWindow : Window
             long shownMin = plan.Verdict == SpaceVerdict.NeedsOverflowStaging
                 ? plan.MinFreeWithOverflowOnDest
                 : plan.MinFreeDuringStreamDelete;
-            KpiMinFree.Text = FormatHelper.FormatBytes(shownMin);
-            KpiMinFreeSub.Text = plan.Verdict == SpaceVerdict.NeedsOverflowStaging ? "with overflow staging" : "during peel";
+
+            bool singleSimpleFit = plan.Verdict == SpaceVerdict.FitsNormally && _currentArchive.Volumes.Count <= 1;
+            if (singleSimpleFit)
+            {
+                KpiSecondLabel.Text = "DISK NEEDED";
+                KpiMinFree.Text = FormatHelper.FormatBytes(plan.EstimatedDiskBytes);
+                KpiMinFreeSub.Text = "incl. cluster slack";
+                KpiMinFree.Foreground = (Brush)FindResource("PureWhiteBrush");
+            }
+            else
+            {
+                KpiSecondLabel.Text = "LOWEST POINT";
+                KpiMinFree.Text = FormatHelper.FormatBytes(shownMin);
+                KpiMinFreeSub.Text = plan.Verdict == SpaceVerdict.NeedsOverflowStaging ? "with overflow staging" : "during peel";
+                KpiMinFree.Foreground = shownMin >= 0
+                    ? (Brush)FindResource("PureWhiteBrush")
+                    : (Brush)FindResource("StatusDangerBrush");
+            }
 
             KpiFinalKeep.Text = FormatHelper.FormatBytes(plan.FinalFreeIfKept);
             KpiFinalKeepDelta.Text = $"{FormatHelper.FormatSignedDelta(plan.FinalFreeIfKept - plan.DestFreeNow)} net";
@@ -858,19 +1463,50 @@ public partial class MainWindow : Window
             KpiFinalDelete.Foreground = plan.FinalFreeIfDeleted >= 0
                 ? (Brush)FindResource("PureWhiteBrush")
                 : (Brush)FindResource("StatusDangerBrush");
-            KpiMinFree.Foreground = shownMin >= 0
-                ? (Brush)FindResource("PureWhiteBrush")
-                : (Brush)FindResource("StatusDangerBrush");
 
-            // Visual Disk Headroom Timeline Chart
-            SpaceTimelineChart.ItemsSource = plan.TimelinePoints.Select(p => new TimelineBarItem
+            // Adaptive Disk Headroom Visual: Horizontal Impact Bar for single-vol / <1% swing; Slim Timeline for multi-vol!
+            long maxPt = plan.TimelinePoints.Count > 0 ? plan.TimelinePoints.Max(p => p.FreeBytes) : plan.DestFreeNow;
+            long minPt = plan.TimelinePoints.Count > 0 ? plan.TimelinePoints.Min(p => p.FreeBytes) : plan.DestFreeNow;
+            bool tinyDelta = _currentArchive.Volumes.Count <= 1
+                || plan.DestFreeNow <= 0
+                || (double)(maxPt - minPt) / plan.DestFreeNow < 0.01;
+
+            if (tinyDelta)
             {
-                Label = p.Label,
-                FreeLabel = p.FreeLabel,
-                BarHeightPixels = Math.Max(6, p.BarHeightFraction * 56.0),
-                IsLowest = p.IsLowest,
-                IsBelowSafety = p.IsBelowSafety
-            }).ToList();
+                SpaceChartLabel.Text = $"DRIVE IMPACT ({plan.DestinationDrive})";
+                DriveImpactBarHost.Visibility = Visibility.Visible;
+                SpaceTimelineHost.Visibility = Visibility.Collapsed;
+
+                double usedPct = plan.DestFreeNow > 0
+                    ? Math.Clamp((double)plan.EstimatedDiskBytes / plan.DestFreeNow * 100.0, 2.0, 100.0)
+                    : 100.0;
+                DriveImpactBar.Value = usedPct;
+                DriveImpactBar.Foreground = plan.FinalFreeIfKept >= 0
+                    ? (Brush)FindResource("PureWhiteBrush")
+                    : (Brush)FindResource("StatusDangerBrush");
+                DriveImpactUsedText.Text = $"Needs {FormatHelper.FormatBytes(plan.EstimatedDiskBytes)} of {FormatHelper.FormatBytes(plan.DestFreeNow)} free";
+                DriveImpactAfterText.Text = plan.FinalFreeIfKept >= 0
+                    ? $"{FormatHelper.FormatBytes(plan.FinalFreeIfKept)} remaining"
+                    : "Exceeds free space";
+                DriveImpactAfterText.Foreground = plan.FinalFreeIfKept >= 0
+                    ? (Brush)FindResource("StatusOkBrush")
+                    : (Brush)FindResource("StatusDangerBrush");
+            }
+            else
+            {
+                SpaceChartLabel.Text = "PROJECTED FREE-SPACE TIMELINE";
+                DriveImpactBarHost.Visibility = Visibility.Collapsed;
+                SpaceTimelineHost.Visibility = Visibility.Visible;
+
+                SpaceTimelineChart.ItemsSource = plan.TimelinePoints.Select(p => new TimelineBarItem
+                {
+                    Label = p.Label,
+                    FreeLabel = p.FreeLabel,
+                    BarHeightPixels = Math.Max(6, p.BarHeightFraction * 52.0),
+                    IsLowest = p.IsLowest && p.FreeBytes < plan.DestFreeNow,
+                    IsBelowSafety = p.IsBelowSafety
+                }).ToList();
+            }
 
             if (plan.Verdict == SpaceVerdict.NeedsOverflowStaging && plan.VolumesToStage.Count > 0)
             {
@@ -920,7 +1556,9 @@ public partial class MainWindow : Window
                     break;
             }
 
-            StartExtractLabel.Text = DeletePartsCheck.IsChecked == true ? "Start Peel & Delete" : "Start Extraction";
+            bool deleteOn = DeletePartsCheck.IsChecked == true;
+            VerifyRowGrid.Opacity = deleteOn ? 1.0 : 0.45;
+            StartExtractLabel.Text = deleteOn ? "Start Peel & Delete" : "Start Extraction";
         }
         catch { }
     }
@@ -929,9 +1567,11 @@ public partial class MainWindow : Window
     {
         if (!IsLoaded) return;
         _userToggledDeleteManually = true;
-        if (DeletePartsCheck.IsChecked == true)
+        bool deleteOn = DeletePartsCheck.IsChecked == true;
+        if (deleteOn)
             VerifyFirstCheck.IsChecked = true;
-        StartExtractLabel.Text = DeletePartsCheck.IsChecked == true ? "Start Peel & Delete" : "Start Extraction";
+        VerifyRowGrid.Opacity = deleteOn ? 1.0 : 0.45;
+        StartExtractLabel.Text = deleteOn ? "Start Peel & Delete" : "Start Extraction";
     }
 
     // ==================== EXTRACTION & VERIFICATION ACTIONS ====================
@@ -1075,7 +1715,6 @@ public partial class MainWindow : Window
             NavBrowseBadge.Visibility = Visibility.Collapsed;
             TitleArchivePill.Visibility = Visibility.Collapsed;
             BrowseEmptyState.Visibility = Visibility.Visible;
-            BrowseToolbar.Visibility = Visibility.Collapsed;
             BrowseGridHost.Visibility = Visibility.Collapsed;
         }
     }
@@ -1104,11 +1743,19 @@ public partial class MainWindow : Window
             Process.Start(new ProcessStartInfo("explorer.exe", $"\"{dir}\"") { UseShellExecute = true });
     }
 
-    private void DismissCompletion_Click(object sender, RoutedEventArgs e)
+    private async void DismissCompletion_Click(object sender, RoutedEventArgs e)
     {
         CompletionCard.Visibility = Visibility.Collapsed;
-        if (_currentArchive != null) LoadedWorkspace.Visibility = Visibility.Visible;
-        else DropZoneHero.Visibility = Visibility.Visible;
+        if (_currentArchive != null)
+        {
+            LoadedWorkspace.Visibility = Visibility.Visible;
+        }
+        else
+        {
+            DropZoneHero.Visibility = Visibility.Visible;
+            NavHome.IsChecked = true;
+            await NavigateHomeAsync(_currentBrowsePath, pushHistory: false);
+        }
     }
 
     private async void VerifyOnly_Click(object sender, RoutedEventArgs e)
@@ -1200,6 +1847,15 @@ public partial class MainWindow : Window
         FilterPlaceholder.Visibility = string.IsNullOrEmpty(FilterBox.Text) ? Visibility.Visible : Visibility.Collapsed;
         _filterDebounceTimer.Stop();
         _filterDebounceTimer.Start();
+    }
+
+    private void MasterSelectAll_Click(object sender, RoutedEventArgs e)
+    {
+        bool check = (sender as CheckBox)?.IsChecked == true;
+        _suppressSelectionRecalc = true;
+        try { foreach (var item in _filteredEntries) item.SetSelectedSilent(check); }
+        finally { _suppressSelectionRecalc = false; }
+        UpdateSelectedSummary();
     }
 
     private void SelectAllEntries_Click(object sender, RoutedEventArgs e)
@@ -1521,7 +2177,7 @@ public partial class MainWindow : Window
         };
         if (dlg.ShowDialog(this) == true)
         {
-            if (NavSettings.IsChecked == true || NavQueue.IsChecked == true)
+            if (NavHome.IsChecked == true || NavSettings.IsChecked == true || NavQueue.IsChecked == true)
                 NavExtract.IsChecked = true;
             await LoadArchiveAsync(dlg.FileName);
         }

@@ -57,15 +57,16 @@
 
                 <!-- Binary / Generic Metadata Card -->
                 <Border x:Name="BinaryPreviewHost" Style="{StaticResource AmoledCard}" VerticalAlignment="Center" HorizontalAlignment="Center"
-                        MinWidth="420" Visibility="Collapsed">
+                        MinWidth="440" Visibility="Collapsed">
                     <StackPanel HorizontalAlignment="Center">
-                        <Path Data="{StaticResource IconFiles}" Width="34" Height="34" Stretch="Uniform" Stroke="#A1A1AA" StrokeThickness="1.5" HorizontalAlignment="Center" Margin="0,0,0,12" />
+                        <Path Data="{StaticResource IconFiles}" Width="34" Height="34" Stretch="Uniform" Stroke="{DynamicResource TextMutedBrush}" StrokeThickness="1.5" HorizontalAlignment="Center" Margin="0,0,0,12" />
                         <TextBlock x:Name="BinaryNameText" Text="" FontSize="16" FontWeight="SemiBold" Foreground="{DynamicResource PureWhiteBrush}" HorizontalAlignment="Center" />
                         <TextBlock x:Name="BinaryInfoText" Text="" FontFamily="{StaticResource FontMono}" FontSize="12"
                                    Foreground="{DynamicResource TextSecondaryBrush}" HorizontalAlignment="Center" TextAlignment="Center" Margin="0,6,0,16" />
                         <StackPanel Orientation="Horizontal" HorizontalAlignment="Center">
-                            <Button Style="{StaticResource PrimaryWhiteButton}" Height="34" Padding="14,0" Margin="0,0,8,0" Content="Open with Default App" Click="OpenExternal_Click" />
-                            <Button x:Name="DirectLookBtn" Height="34" Padding="14,0" Content="Open in DirectLook" Visibility="Collapsed" Click="OpenDirectLook_Click" />
+                            <Button Style="{StaticResource PrimaryWhiteButton}" Height="34" Padding="14,0" Margin="0,0,8,0" Content="Hex Inspector (4 KiB)" Click="ShowHex_Click" />
+                            <Button Height="34" Padding="14,0" Margin="0,0,8,0" Content="Open with Default App" Click="OpenExternal_Click" />
+                            <Button x:Name="DirectLookBtn" Height="34" Padding="14,0" Content="DirectLook" Visibility="Collapsed" Click="OpenDirectLook_Click" />
                         </StackPanel>
                     </StackPanel>
                 </Border>
@@ -77,6 +78,8 @@
                     <TextBlock x:Name="FooterHintText" Text="Press Space or Esc to close" FontSize="11"
                                Foreground="{DynamicResource TextMutedBrush}" VerticalAlignment="Center" />
                     <StackPanel Orientation="Horizontal" HorizontalAlignment="Right" VerticalAlignment="Center">
+                        <Button x:Name="WrapToggleBtn" Style="{StaticResource GhostButton}" Height="28" Padding="10,0" Margin="0,0,6,0"
+                                Content="Word Wrap" Visibility="Collapsed" Click="ToggleWrap_Click" />
                         <Button x:Name="CopyTextBtn" Style="{StaticResource GhostButton}" Height="28" Padding="10,0" Margin="0,0,6,0"
                                 Content="Copy Text" Visibility="Collapsed" Click="CopyText_Click" />
                         <Button Style="{StaticResource GhostButton}" Height="28" Padding="10,0" Margin="0,0,6,0"

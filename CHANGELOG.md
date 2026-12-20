@@ -2,6 +2,20 @@
 
 All notable changes to **Peel** are documented in this file.
 
+## [v2.5.0] - 2026-12-20
+
+### Highlights
+- **Layered Fluent Surface Architecture & Visual Refresh:** Rebuilt Peel's shell around calm, layered Windows 11 Fluent surfaces — uniting the title bar and sidebar into a seamless matte charcoal frame (`#202020`) paired with a softly rounded recessed content sheet (`#191919`), gentle elevated cards (`#262626`), warm amber folder icons, accent-tinted archive icons, and clean borderless file tables with rounded pill row hover/selection indicators.
+- **New Default Typography (`Cal Sans Text UI`) & Live Font Switcher:** Bundled open-source **Cal Sans Text UI** (SIL OFL 1.1) across Regular, Medium, SemiBold, and Bold weights as the default UI font, with an instant **Interface Font** switcher (*Cal Sans UI*, *Inter*, *Segoe UI*) in *Themes & Style*.
+- **Refreshed 8-Theme Gallery, Full Light-Mode Parity & Live Windows Accent Sync:** Promoted **Fluent Dark** and **Fluent Light** (`#F3F3F3` / `#FFFFFF` / `#005FB8`) alongside **OLED Pure Black**, **Charcoal Amber**, **Cobalt Ink**, **Deep Tide**, **Catppuccin Mocha**, and **Nord Polar**, backed by theme-aware semantic warning/danger/success tokens, automatic DWM dark/light frames on every dialog, and a **Windows** accent mode that updates live when you change your Windows accent color.
+- **Power-Tool Upgrades across Every Dialog & Screen:**
+  - **Quick Look (`Space`):** Added a built-in **4 KiB Hex Inspector** for binary files, a **Word Wrap** toggle for text/code previews, and inline `Copied ✓` feedback.
+  - **Create Archive (`Ctrl+N`) & Checksum Calculator (`Ctrl+H`):** Added drag-and-drop file/folder support directly onto both dialogs, live input size readout + `Clear` + password reveal eye in *Create Archive*, and inline `Copied ✓` confirmation in *Checksum Calculator*.
+  - **Navigation, Vault & Batch Queue Polish:** Added `Ctrl+F` filter focus across *Browse PC* and *Archive Explorer*, `Esc` to exit virtual archive folders, multi-volume file/size hover tooltips in *Loaded Archive*, rebalanced *Batch Queue* columns with full-path tooltips and double-click inspection, and inline placeholders + `Enter`-to-save in the DPAPI Password Vault.
+
+### Verification
+- Expanded automated reliability suite to **18 tests** (adding a mathematical **WCAG 2.1 AA Contrast Gate** enforcing legibility across all 8 built-in themes and light-mode status colors, plus Quick Look Hex Inspector verification) and visually audited every Dark & Light screen.
+
 ## [v2.4.1] - 2026-12-20
 
 ### UI & UX Polish

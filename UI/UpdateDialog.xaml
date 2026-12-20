@@ -90,9 +90,9 @@
                 </StackPanel>
 
                 <!-- Error Callout -->
-                <Border x:Name="ErrorBanner" Background="#1C0A0A" BorderBrush="#5C1D1D" BorderThickness="1" CornerRadius="8"
+                <Border x:Name="ErrorBanner" Background="{DynamicResource DangerBgBrush}" BorderBrush="{DynamicResource DangerBorderBrush}" BorderThickness="1" CornerRadius="8"
                         Padding="10,8" Margin="0,0,0,14" Visibility="Collapsed">
-                    <TextBlock x:Name="ErrorText" Text="" Foreground="#FCA5A5" FontSize="11.5" TextWrapping="Wrap" />
+                    <TextBlock x:Name="ErrorText" Text="" Foreground="{DynamicResource DangerTextBrush}" FontSize="11.5" TextWrapping="Wrap" />
                 </Border>
 
                 <!-- Footer Buttons -->

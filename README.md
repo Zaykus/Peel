@@ -46,7 +46,7 @@ All builds bundle RARLAB's EV-signed `UnRAR64.dll` and a native `.zip` engine (7
 ### 3. Ready-to-Pick File Browser & Virtual Archive Exploration
 - Launches directly into **Browse PC** with archives auto-detected across `Downloads\Compressed`, `Downloads`, `Desktop`, and `Documents`, plus 1-click Quick Access pills and clickable sidebar drives (`C:\`, `D:\`).
 - Folds multi-part sets (`.part1..N.rar`, `.r00`–`.z99`, `.7z.001`, `.z01`) into a single row with combined size, part count, and missing-part gap warnings.
-- **Explore Archives Like Folders:** Double-click any archive (or click **Explore**) to browse directly inside it with seamless breadcrumbs (`C: › Downloads › Archive.rar › Subfolder`), contextual actions (*Smart Extract Here*, *Peel & Delete*, *Extract & Plan*, *Verify*), and a split `[Explore | ▾]` dropdown menu.
+- **Explore Archives Like Folders:** Double-click any archive (or click **Explore**) to browse directly inside it with seamless breadcrumbs (`C: › Downloads › Archive.rar › Subfolder`), a clean contextual bar (*Extract Here*, *More ▾*, *Extract & Plan*), an **Archive Overview** footer, and a split `[Explore | ▾]` dropdown menu.
 - Clickable breadcrumbs (`Ctrl+L` editable path bar), instant folder filter (`/`), `Archives only` toggle, and checkbox multi-select into **Batch Queue**, **Compress**, or **Extract Selected**.
 
 ### 4. Complete Everyday Archive Toolbox
@@ -56,7 +56,7 @@ All builds bundle RARLAB's EV-signed `UnRAR64.dll` and a native `.zip` engine (7
 - **Encrypted Password Vault (Windows DPAPI):** Stores frequently used passwords encrypted to your Windows account and auto-unlocks encrypted archives silently.
 - **Companion RustyFiles Integration:** Auto-detects the open-source [RustyFiles](https://github.com/gelenmedya/rustyfiles) file manager (MIT License) for opening output folders, jumping to recent RustyFiles directories, and `DirectLook` previews — with seamless fallback to Windows Explorer.
 - **Auto-Updater & New Version Detector:** Silently checks GitHub Releases on startup, lights up an **Update** pill in the title bar, auto-matches your install type (Windows Setup / Portable Standalone / Slim), verifies **SHA-256** against `SHA256SUMS.txt` before installing, and relaunches Peel automatically.
-- **Themes & Style Studio:** Live zero-restart switching across **8 themes** (*AMOLED Pure Black*, *Midnight Slate*, *Tokyo Night*, *Catppuccin Mocha*, *Nord Polar*, *Dracula Velvet*, *Carbon Amber*, and *Crisp Daylight* light mode), **8 accent colors**, **UI Density**, **Corner Radius**, **Border Contrast**, and **Text Scale** (`90%–120%`).
+- **Themes & Style Studio:** Live zero-restart switching across **8 themes** (*Fluent Dark*, *Fluent Light*, *OLED Pure Black*, *Charcoal Amber*, *Cobalt Ink*, *Deep Tide*, *Catppuccin Mocha*, and *Nord Polar*), **8 accent presets** (including live **Windows** system accent sync), **Interface Font** (*Cal Sans UI*, *Inter*, *Segoe UI*), **UI Density**, **Corner Radius**, **Border Contrast**, and **Text Scale** (`90%–120%`).
 - **Archive Explorer & Live Mission Control:** Two-tone folder/filename paths, debounced search, master select-all, 4-stage pipeline stepper, Windows Taskbar progress overlay, sleep prevention, post-completion actions, and HKCU right-click menu (no admin required).
 
 <details>
@@ -103,5 +103,5 @@ Contributions, bug reports, and pull requests are welcome! See **[CONTRIBUTING.m
 
 - **Peel** is licensed under the **GNU General Public License v3.0 (GPLv3)** with a Section 7 linking permission for `UnRAR64.dll` — see [LICENSE](LICENSE).
 - Bundles RARLAB's freeware `UnRAR64.dll` (copyright Alexander L. Roshal) — see [Assets/UNRAR_LICENSE.txt](Assets/UNRAR_LICENSE.txt).
-- Bundles **Inter** and **JetBrains Mono** fonts under the SIL Open Font License 1.1 — see [Assets/Fonts/OFL_LICENSE.txt](Assets/Fonts/OFL_LICENSE.txt).
+- Bundles **Cal Sans Text UI**, **Inter**, and **JetBrains Mono** fonts under the SIL Open Font License 1.1 — see [Assets/Fonts/OFL_LICENSE.txt](Assets/Fonts/OFL_LICENSE.txt).
 - Optional companion integration with [RustyFiles](https://github.com/gelenmedya/rustyfiles) (MIT License, copyright Özer Güzel).

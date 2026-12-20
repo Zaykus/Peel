@@ -14,8 +14,9 @@ public sealed class AppSettings
     public bool AutoTryPasswordVault { get; set; } = true;
 
     // Appearance & Theme Studio
-    public string ThemeId { get; set; } = "amoled";
+    public string ThemeId { get; set; } = "fluent-dark";
     public string AccentId { get; set; } = "default";
+    public string UiFontId { get; set; } = "calsans";
     public UiDensity UiDensity { get; set; } = UiDensity.Comfortable;
     public CornerStyle CornerStyle { get; set; } = CornerStyle.Rounded;
     public BorderContrast BorderContrast { get; set; } = BorderContrast.Standard;
@@ -109,7 +110,7 @@ public sealed class AppSettings
         {
             FullPath = info.PrimaryPath,
             CompressedBytes = info.TotalCompressedBytes,
-            FormatLabel = info.FormatLabel,
+            FormatLabel = info.FormatLabel.ToUpperInvariant(),
             LastOpenedUtc = DateTime.UtcNow
         });
         if (RecentArchives.Count > 6)

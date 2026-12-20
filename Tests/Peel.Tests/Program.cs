@@ -83,6 +83,7 @@ internal static class Program
             await RunTest("15. ArchiveCreator (built-in ZIP + 7-Zip AES-256 encrypted split volumes)", () => TestArchiveCreatorAsync(tempRoot));
             await RunTest("16. ThemeManager (8 palettes, 8 accents, Appearance settings round-trip)", () => TestThemesPersistence(tempRoot));
             await RunTest("17. UpdateChecker (SemVer, install-mode asset matching, SHA-256 tamper rejection)", () => TestUpdateCheckerAsync(tempRoot));
+            await RunTest("18. Accessibility WCAG AA Contrast Gate (all 8 themes) & QuickLook Hex Inspector", TestWcagContrastAndHexDump);
         }
         finally
         {
@@ -661,14 +662,18 @@ internal static class Program
     {
         Assert(ThemeManager.Themes.Count == 8, $"Expected 8 built-in themes, got {ThemeManager.Themes.Count}");
         Assert(ThemeManager.Accents.Count == 8, $"Expected 8 accent presets, got {ThemeManager.Accents.Count}");
-        Assert(ThemeManager.GetTheme("daylight").IsLight, "Daylight theme must be marked IsLight=true");
-        Assert(ThemeManager.GetTheme("nonexistent").Id == "amoled", "Unknown theme must fall back to amoled");
+        Assert(ThemeManager.Fonts.Count == 3, $"Expected 3 UI fonts, got {ThemeManager.Fonts.Count}");
+        Assert(ThemeManager.GetTheme("fluent-light").IsLight, "Fluent Light theme must be marked IsLight=true");
+        Assert(ThemeManager.GetTheme("daylight").Id == "fluent-light", "Legacy daylight theme must migrate cleanly to fluent-light");
+        Assert(ThemeManager.GetTheme("nonexistent").Id == "fluent-dark", "Unknown theme must fall back to fluent-dark");
+        Assert(ThemeManager.GetWindowsAccentHex(isLight: false).StartsWith('#'), "Windows accent hex lookup failed");
 
         string cfg = Path.Combine(tempRoot, "theme_settings.json");
         var s = new AppSettings
         {
             ThemeId = "catppuccin",
-            AccentId = "emerald",
+            AccentId = "system",
+            UiFontId = "inter",
             UiDensity = UiDensity.Compact,
             CornerStyle = CornerStyle.Sharp,
             BorderContrast = BorderContrast.High,
@@ -676,7 +681,7 @@ internal static class Program
         };
         s.Save(cfg);
         var loaded = AppSettings.Load(cfg);
-        Assert(loaded.ThemeId == "catppuccin" && loaded.AccentId == "emerald"
+        Assert(loaded.ThemeId == "catppuccin" && loaded.AccentId == "system" && loaded.UiFontId == "inter"
             && loaded.UiDensity == UiDensity.Compact && loaded.CornerStyle == CornerStyle.Sharp
             && loaded.BorderContrast == BorderContrast.High && loaded.FontScalePercent == 110,
             "Appearance settings did not round-trip cleanly");
@@ -736,6 +741,36 @@ internal static class Program
         catch (InvalidDataException) { threw = true; }
         Assert(threw, "Tampered update file did NOT throw InvalidDataException!");
         Assert(!File.Exists(badFile), "Tampered update file was NOT deleted!");
+    }
+
+    private static void TestWcagContrastAndHexDump()
+    {
+        // Enforce strict WCAG 2.1 contrast across ALL 8 built-in themes so no palette regresses!
+        foreach (var t in ThemeManager.Themes)
+        {
+            double primaryOnCanvas = ThemeManager.ContrastRatio(t.TextPrimary, t.ContentCanvas);
+            double secondaryOnCanvas = ThemeManager.ContrastRatio(t.TextSecondary, t.ContentCanvas);
+            double mutedOnSurface0 = ThemeManager.ContrastRatio(t.TextMuted, t.Surface0);
+            double accentContrast = ThemeManager.ContrastRatio(t.AccentForeground, t.Accent);
+
+            Assert(primaryOnCanvas >= 7.0, $"{t.Name} TextPrimary contrast too low: {primaryOnCanvas:0.00}:1");
+            Assert(secondaryOnCanvas >= 4.5, $"{t.Name} TextSecondary contrast below WCAG AA: {secondaryOnCanvas:0.00}:1");
+            Assert(mutedOnSurface0 >= 4.5, $"{t.Name} TextMuted on Surface0 below WCAG AA: {mutedOnSurface0:0.00}:1");
+            Assert(accentContrast >= 4.5, $"{t.Name} AccentForeground on Accent below WCAG AA: {accentContrast:0.00}:1");
+        }
+
+        // Enforce WCAG AA on Light-mode status text colors against white surfaces
+        Assert(ThemeManager.ContrastRatio("#15803D", "#FFFFFF") >= 4.5, "Light StatusOk below WCAG AA");
+        Assert(ThemeManager.ContrastRatio("#B45309", "#FFFFFF") >= 4.5, "Light StatusWarn below WCAG AA");
+        Assert(ThemeManager.ContrastRatio("#C42B1C", "#FFFFFF") >= 4.5, "Light StatusDanger below WCAG AA");
+        Assert(ThemeManager.ContrastRatio("#9A5B00", "#FFF7E6") >= 4.5, "Light Warning pill below WCAG AA");
+        Assert(ThemeManager.ContrastRatio("#B91C1C", "#FEF2F2") >= 4.5, "Light Danger pill below WCAG AA");
+
+        // Verify QuickLook Hex Inspector formatting on ZIP magic header + ASCII
+        byte[] sample = [0x50, 0x4B, 0x03, 0x04, 0x00, 0x48, 0x65, 0x6C, 0x6C, 0x6F, 0x21];
+        string hex = Peel.UI.QuickLookDialog.FormatHexDump(sample);
+        Assert(hex.StartsWith("00000000  50 4B 03 04 00 48 65 6C  6C 6F 21"), $"Unexpected hex prefix: {hex}");
+        Assert(hex.Contains("|PK...Hello!|"), $"Unexpected ASCII column: {hex}");
     }
 
     private static void Run7z(string exe, string args)

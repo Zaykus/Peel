@@ -85,6 +85,7 @@ public partial class QuickLookDialog : Window
                 string content = Encoding.UTF8.GetString(bytes);
                 TextPreviewBox.Text = truncated ? content + "\r\n\r\n--- [Preview truncated at 256 KiB] ---" : content;
                 TextPreviewBox.Visibility = Visibility.Visible;
+                WrapToggleBtn.Visibility = Visibility.Visible;
                 CopyTextBtn.Visibility = Visibility.Visible;
                 int lines = content.Count(c => c == '\n') + 1;
                 FooterHintText.Text = truncated
@@ -136,10 +137,75 @@ public partial class QuickLookDialog : Window
         }
     }
 
-    private void CopyText_Click(object sender, RoutedEventArgs e)
+    public static string FormatHexDump(ReadOnlySpan<byte> data)
     {
-        if (!string.IsNullOrEmpty(TextPreviewBox.Text))
-            Clipboard.SetText(TextPreviewBox.Text);
+        var sb = new StringBuilder(data.Length * 5);
+        for (int offset = 0; offset < data.Length; offset += 16)
+        {
+            sb.Append(offset.ToString("X8"));
+            sb.Append("  ");
+            int lineLen = Math.Min(16, data.Length - offset);
+            for (int i = 0; i < 16; i++)
+            {
+                if (i == 8) sb.Append(' ');
+                if (i < lineLen) sb.Append(data[offset + i].ToString("X2")).Append(' ');
+                else sb.Append("   ");
+            }
+            sb.Append(" |");
+            for (int i = 0; i < lineLen; i++)
+            {
+                byte b = data[offset + i];
+                sb.Append(b is >= 32 and <= 126 ? (char)b : '.');
+            }
+            sb.Append('|');
+            if (offset + 16 < data.Length) sb.AppendLine();
+        }
+        return sb.ToString();
+    }
+
+    private void ShowHex_Click(object sender, RoutedEventArgs e)
+    {
+        if (!File.Exists(_filePath)) return;
+        try
+        {
+            const int maxBytes = 4096;
+            byte[] buf;
+            long totalLen;
+            using (var fs = new FileStream(_filePath, FileMode.Open, FileAccess.Read, FileShare.ReadWrite))
+            {
+                totalLen = fs.Length;
+                int toRead = (int)Math.Min(maxBytes, totalLen);
+                buf = new byte[toRead];
+                int read = fs.Read(buf, 0, toRead);
+                if (read < toRead) Array.Resize(ref buf, read);
+            }
+
+            BinaryPreviewHost.Visibility = Visibility.Collapsed;
+            TextPreviewBox.TextWrapping = TextWrapping.NoWrap;
+            TextPreviewBox.Text = FormatHexDump(buf);
+            TextPreviewBox.Visibility = Visibility.Visible;
+            CopyTextBtn.Visibility = Visibility.Visible;
+            FooterHintText.Text = totalLen > maxBytes
+                ? $"Hex Inspector · First 4 KiB of {FormatHelper.FormatBytes(totalLen)} · Press Space or Esc to close"
+                : $"Hex Inspector · {FormatHelper.FormatBytes(totalLen)} · Press Space or Esc to close";
+        }
+        catch { }
+    }
+
+    private void ToggleWrap_Click(object sender, RoutedEventArgs e)
+    {
+        bool wrap = TextPreviewBox.TextWrapping == TextWrapping.NoWrap;
+        TextPreviewBox.TextWrapping = wrap ? TextWrapping.Wrap : TextWrapping.NoWrap;
+        WrapToggleBtn.Content = wrap ? "No Wrap" : "Word Wrap";
+    }
+
+    private async void CopyText_Click(object sender, RoutedEventArgs e)
+    {
+        if (string.IsNullOrEmpty(TextPreviewBox.Text)) return;
+        Clipboard.SetText(TextPreviewBox.Text);
+        CopyTextBtn.Content = "Copied ✓";
+        await Task.Delay(1300);
+        if (IsLoaded) CopyTextBtn.Content = "Copy Text";
     }
 
     private void Checksums_Click(object sender, RoutedEventArgs e)

@@ -74,21 +74,29 @@ public partial class HashDialog : Window
         MatchPill.Visibility = Visibility.Visible;
         if (matched != null)
         {
-            MatchPill.Background = new SolidColorBrush(Color.FromRgb(12, 31, 20));
-            MatchPill.BorderBrush = new SolidColorBrush(Color.FromRgb(34, 197, 94));
-            MatchPillText.Foreground = new SolidColorBrush(Color.FromRgb(74, 222, 128));
+            MatchPill.Background = (Brush)FindResource("SuccessBgBrush");
+            MatchPill.BorderBrush = (Brush)FindResource("SuccessBorderBrush");
+            MatchPillText.Foreground = (Brush)FindResource("SuccessTextBrush");
             MatchPillText.Text = $"MATCH ({matched})";
         }
         else
         {
-            MatchPill.Background = new SolidColorBrush(Color.FromRgb(36, 12, 12));
-            MatchPill.BorderBrush = new SolidColorBrush(Color.FromRgb(239, 68, 68));
-            MatchPillText.Foreground = new SolidColorBrush(Color.FromRgb(252, 165, 165));
+            MatchPill.Background = (Brush)FindResource("DangerBgBrush");
+            MatchPill.BorderBrush = (Brush)FindResource("DangerBorderBrush");
+            MatchPillText.Foreground = (Brush)FindResource("DangerTextBrush");
             MatchPillText.Text = "MISMATCH";
         }
     }
 
     private void CompareBox_TextChanged(object sender, TextChangedEventArgs e) => UpdateCompareState();
+
+    private async void FlashCopied(Button? btn, string originalLabel)
+    {
+        if (btn == null) return;
+        btn.Content = "Copied ✓";
+        await Task.Delay(1300);
+        if (IsLoaded) btn.Content = originalLabel;
+    }
 
     private void CopyHash_Click(object sender, RoutedEventArgs e)
     {
@@ -102,7 +110,11 @@ public partial class HashDialog : Window
             "SHA512" => _result.Sha512,
             _ => ""
         };
-        if (!string.IsNullOrEmpty(val)) Clipboard.SetText(val);
+        if (!string.IsNullOrEmpty(val))
+        {
+            Clipboard.SetText(val);
+            FlashCopied(sender as Button, "Copy");
+        }
     }
 
     private void CopyAll_Click(object sender, RoutedEventArgs e)
@@ -116,6 +128,22 @@ public partial class HashDialog : Window
             $"SHA-256: {_result.Sha256}\r\n" +
             $"SHA-512: {_result.Sha512}";
         Clipboard.SetText(text);
+        FlashCopied(CopyAllBtn, "Copy All");
+    }
+
+    private void Dialog_DragOver(object sender, DragEventArgs e)
+    {
+        e.Effects = e.Data.GetDataPresent(DataFormats.FileDrop) ? DragDropEffects.Copy : DragDropEffects.None;
+        e.Handled = true;
+    }
+
+    private async void Dialog_Drop(object sender, DragEventArgs e)
+    {
+        if (e.Data.GetData(DataFormats.FileDrop) is string[] files)
+        {
+            string? first = files.FirstOrDefault(File.Exists);
+            if (first != null) await StartComputeAsync(first);
+        }
     }
 
     private async void PickOtherFile_Click(object sender, RoutedEventArgs e)

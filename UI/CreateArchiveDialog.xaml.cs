@@ -9,6 +9,7 @@ namespace Peel.UI;
 public partial class CreateArchiveDialog : Window
 {
     private readonly List<string> _sources = new();
+    private bool _pwdRevealed;
     public ArchiveCreateOptions? ResultOptions { get; private set; }
 
     public CreateArchiveDialog(IEnumerable<string>? initialSources = null, string? defaultDir = null)
@@ -28,9 +29,10 @@ public partial class CreateArchiveDialog : Window
 
     private void UpdateSourcesSummary(string? defaultDir = null)
     {
+        ClearSourcesBtn.Visibility = _sources.Count > 0 ? Visibility.Visible : Visibility.Collapsed;
         if (_sources.Count == 0)
         {
-            SourcesSummaryText.Text = "Click + Files or + Folder to choose items to pack";
+            SourcesSummaryText.Text = "Click + Files, + Folder, or drag items onto this window";
             if (string.IsNullOrWhiteSpace(OutputPathBox.Text))
             {
                 string dir = !string.IsNullOrWhiteSpace(defaultDir) && Directory.Exists(defaultDir)
@@ -41,10 +43,19 @@ public partial class CreateArchiveDialog : Window
             return;
         }
 
+        long knownBytes = 0;
+        bool hasDir = false;
+        foreach (var s in _sources)
+        {
+            if (File.Exists(s)) { try { knownBytes += new FileInfo(s).Length; } catch { } }
+            else if (Directory.Exists(s)) hasDir = true;
+        }
+        string sizeSuffix = knownBytes > 0 ? $" · {(hasDir ? "≥ " : "")}{FormatHelper.FormatBytes(knownBytes)}" : "";
+
         if (_sources.Count == 1)
-            SourcesSummaryText.Text = Path.GetFileName(_sources[0].TrimEnd('\\'));
+            SourcesSummaryText.Text = Path.GetFileName(_sources[0].TrimEnd('\\')) + sizeSuffix;
         else
-            SourcesSummaryText.Text = $"{_sources.Count} items ({string.Join(", ", _sources.Take(3).Select(s => Path.GetFileName(s.TrimEnd('\\'))))}{(_sources.Count > 3 ? ", ..." : "")})";
+            SourcesSummaryText.Text = $"{_sources.Count} items{sizeSuffix} ({string.Join(", ", _sources.Take(2).Select(s => Path.GetFileName(s.TrimEnd('\\'))))}{(_sources.Count > 2 ? ", ..." : "")})";
 
         string parent = Path.GetDirectoryName(_sources[0].TrimEnd('\\'))
             ?? defaultDir
@@ -55,6 +66,52 @@ public partial class CreateArchiveDialog : Window
         if (string.IsNullOrWhiteSpace(baseName)) baseName = "Archive";
 
         OutputPathBox.Text = Path.Combine(parent, baseName + GetFormatExtension());
+    }
+
+    private void Dialog_DragOver(object sender, DragEventArgs e)
+    {
+        e.Effects = e.Data.GetDataPresent(DataFormats.FileDrop) ? DragDropEffects.Copy : DragDropEffects.None;
+        e.Handled = true;
+    }
+
+    private void Dialog_Drop(object sender, DragEventArgs e)
+    {
+        if (e.Data.GetData(DataFormats.FileDrop) is string[] paths && paths.Length > 0)
+        {
+            foreach (var p in paths.Where(x => File.Exists(x) || Directory.Exists(x)))
+            {
+                string full = Path.GetFullPath(p);
+                if (!_sources.Contains(full, StringComparer.OrdinalIgnoreCase))
+                    _sources.Add(full);
+            }
+            UpdateSourcesSummary();
+        }
+    }
+
+    private void ClearSources_Click(object sender, RoutedEventArgs e)
+    {
+        _sources.Clear();
+        UpdateSourcesSummary();
+    }
+
+    private void TogglePwdEye_Click(object sender, RoutedEventArgs e)
+    {
+        _pwdRevealed = !_pwdRevealed;
+        if (_pwdRevealed)
+        {
+            PlainPwdBox.Text = PwdBox.Password;
+            PwdBox.Visibility = Visibility.Collapsed;
+            PlainPwdBox.Visibility = Visibility.Visible;
+            PlainPwdBox.Focus();
+            PlainPwdBox.CaretIndex = PlainPwdBox.Text.Length;
+        }
+        else
+        {
+            PwdBox.Password = PlainPwdBox.Text;
+            PlainPwdBox.Visibility = Visibility.Collapsed;
+            PwdBox.Visibility = Visibility.Visible;
+            PwdBox.Focus();
+        }
     }
 
     private ArchiveOutputFormat GetSelectedFormat() => FormatCombo.SelectedIndex switch
@@ -157,13 +214,14 @@ public partial class CreateArchiveDialog : Window
         }
 
         string? splitTag = (SplitCombo.SelectedItem as ComboBoxItem)?.Tag as string;
+        string pwd = _pwdRevealed ? PlainPwdBox.Text : PwdBox.Password;
         ResultOptions = new ArchiveCreateOptions
         {
             SourcePaths = new List<string>(_sources),
             OutputPath = outPath,
             Format = GetSelectedFormat(),
             Level = (CompressionPreset)Math.Clamp(LevelCombo.SelectedIndex, 0, 4),
-            Password = string.IsNullOrEmpty(PwdBox.Password) ? null : PwdBox.Password,
+            Password = string.IsNullOrEmpty(pwd) ? null : pwd,
             EncryptHeaders = EncryptNamesCheck.IsChecked == true,
             SplitVolumeSize = splitTag,
             DeleteSourcesAfterSuccess = DeleteSrcCheck.IsChecked == true

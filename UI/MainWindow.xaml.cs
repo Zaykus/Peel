@@ -121,6 +121,22 @@ public partial class MainWindow : Window
         Loaded += MainWindow_Loaded;
         Closing += MainWindow_Closing;
         StateChanged += MainWindow_StateChanged;
+        SystemEvents.UserPreferenceChanged += SystemEvents_UserPreferenceChanged;
+    }
+
+    private void SystemEvents_UserPreferenceChanged(object sender, UserPreferenceChangedEventArgs e)
+    {
+        if (e.Category is UserPreferenceCategory.General or UserPreferenceCategory.Color)
+        {
+            _ = Dispatcher.InvokeAsync(() =>
+            {
+                if (_settings.AccentId.Equals("system", StringComparison.OrdinalIgnoreCase))
+                {
+                    ThemeManager.Apply(_settings);
+                    RefreshAppearanceStudioUi();
+                }
+            });
+        }
     }
 
     private async void MainWindow_Loaded(object sender, RoutedEventArgs e)
@@ -136,6 +152,18 @@ public partial class MainWindow : Window
         if (_startupPayload.Mode.Equals("themes", StringComparison.OrdinalIgnoreCase))
         {
             NavAppearance.IsChecked = true;
+            _ = WarmDetectedCountBadgeAsync();
+        }
+        else if (_startupPayload.Mode.Equals("settings", StringComparison.OrdinalIgnoreCase))
+        {
+            NavSettings.IsChecked = true;
+            _ = WarmDetectedCountBadgeAsync();
+        }
+        else if (_startupPayload.Mode.Equals("queue", StringComparison.OrdinalIgnoreCase))
+        {
+            NavQueue.IsChecked = true;
+            if (_startupPayload.Files.Count > 0)
+                await AddFilesToQueueAsync(_startupPayload.Files);
             _ = WarmDetectedCountBadgeAsync();
         }
         else if (_startupPayload.Files.Count > 0)
@@ -259,6 +287,7 @@ public partial class MainWindow : Window
             _activeCts?.Cancel();
         }
         _driveTimer.Stop();
+        SystemEvents.UserPreferenceChanged -= SystemEvents_UserPreferenceChanged;
         SaveSettingsNow();
     }
 
@@ -376,8 +405,8 @@ public partial class MainWindow : Window
 
             var toast = new Border
             {
-                Background = new SolidColorBrush(Color.FromRgb(14, 14, 18)),
-                BorderBrush = new SolidColorBrush(Color.FromRgb(46, 46, 54)),
+                Background = (Brush)FindResource("PopupBgBrush"),
+                BorderBrush = (Brush)FindResource("BorderSubtleBrush"),
                 BorderThickness = new Thickness(1),
                 CornerRadius = new CornerRadius(10),
                 Padding = new Thickness(14, 10, 14, 10),
@@ -385,7 +414,7 @@ public partial class MainWindow : Window
                 MaxWidth = 380,
                 Effect = new System.Windows.Media.Effects.DropShadowEffect
                 {
-                    Color = Colors.Black, BlurRadius = 16, ShadowDepth = 4, Opacity = 0.75
+                    Color = Colors.Black, BlurRadius = 16, ShadowDepth = 4, Opacity = 0.55
                 }
             };
 
@@ -398,7 +427,7 @@ public partial class MainWindow : Window
             });
             sp.Children.Add(new TextBlock
             {
-                Text = message, Foreground = Brushes.White, FontSize = 12,
+                Text = message, Foreground = (Brush)FindResource("PureWhiteBrush"), FontSize = 12,
                 TextWrapping = TextWrapping.Wrap, MaxWidth = 320
             });
             toast.Child = sp;
@@ -471,6 +500,33 @@ public partial class MainWindow : Window
                 case Key.E: StartExtract_Click(sender, e); e.Handled = true; break;
                 case Key.L: FocusPathBar_Click(sender, e); e.Handled = true; break;
                 case Key.J: ToggleConsole_Click(sender, e); e.Handled = true; break;
+                case Key.F:
+                    if (NavHome.IsChecked == true)
+                    {
+                        HomeFilterBox.Focus();
+                        HomeFilterBox.SelectAll();
+                        e.Handled = true;
+                    }
+                    else if (NavBrowse.IsChecked == true && BrowseGridHost.Visibility == Visibility.Visible)
+                    {
+                        FilterBox.Focus();
+                        FilterBox.SelectAll();
+                        e.Handled = true;
+                    }
+                    break;
+            }
+        }
+        else if (e.Key == Key.Escape && Keyboard.Modifiers == ModifierKeys.None && NavHome.IsChecked == true && Keyboard.FocusedElement is not TextBox)
+        {
+            if (!string.IsNullOrEmpty(HomeFilterBox.Text))
+            {
+                HomeFilterBox.Text = "";
+                e.Handled = true;
+            }
+            else if (IsInVirtualArchive)
+            {
+                ExitVirtualArchive_Click(sender, e);
+                e.Handled = true;
             }
         }
         else if (Keyboard.Modifiers == ModifierKeys.Alt && NavHome.IsChecked == true)
@@ -1785,8 +1841,8 @@ public partial class MainWindow : Window
             Name = t.Name,
             Description = t.Description,
             FullToolTip = $"{t.Name} ({(t.IsLight ? "Light" : "Dark")}) — {t.Description}",
-            IsSelected = t.Id.Equals(_settings.ThemeId, StringComparison.OrdinalIgnoreCase),
-            WindowBgBrush = Mk(t.WindowBg),
+            IsSelected = t.Id.Equals(activeTheme.Id, StringComparison.OrdinalIgnoreCase),
+            WindowBgBrush = Mk(t.ContentCanvas),
             SidebarBgBrush = Mk(t.SidebarBg),
             Surface1BrushPreview = Mk(t.Surface1),
             BorderBrushPreview = Mk(t.BorderSubtle),
@@ -1795,13 +1851,24 @@ public partial class MainWindow : Window
             TextMutedPreview = Mk(t.TextMuted)
         }).ToList();
 
+        var activeAccent = ThemeManager.GetAccent(_settings.AccentId);
         AccentSwatchesList.ItemsSource = ThemeManager.Accents.Select(a => new AccentChipVm
         {
             Id = a.Id,
             Name = a.Name,
-            IsSelected = a.Id.Equals(_settings.AccentId, StringComparison.OrdinalIgnoreCase),
-            SwatchBrush = Mk(a.Id == "default" ? activeTheme.Accent : a.SwatchHex)
+            IsSelected = a.Id.Equals(activeAccent.Id, StringComparison.OrdinalIgnoreCase),
+            SwatchBrush = Mk(a.Id switch
+            {
+                "default" => activeTheme.Accent,
+                "system" => ThemeManager.GetWindowsAccentHex(activeTheme.IsLight),
+                _ => a.SwatchHex
+            })
         }).ToList();
+
+        var activeFont = ThemeManager.GetFont(_settings.UiFontId);
+        UiFontCalSans.IsChecked = activeFont.Id == "calsans";
+        UiFontInter.IsChecked = activeFont.Id == "inter";
+        UiFontSegoe.IsChecked = activeFont.Id == "segoe";
 
         DensityCompact.IsChecked = _settings.UiDensity == UiDensity.Compact;
         DensityComfortable.IsChecked = _settings.UiDensity == UiDensity.Comfortable;
@@ -1883,15 +1950,25 @@ public partial class MainWindow : Window
         }
     }
 
+    private void UiFontOption_Click(object sender, RoutedEventArgs e)
+    {
+        if ((sender as FrameworkElement)?.Tag is string id)
+        {
+            _settings.UiFontId = id;
+            ApplyAndSaveAppearance($"Font: {ThemeManager.GetFont(id).Name}");
+        }
+    }
+
     private void ResetAppearance_Click(object sender, RoutedEventArgs e)
     {
-        _settings.ThemeId = "amoled";
+        _settings.ThemeId = "fluent-dark";
         _settings.AccentId = "default";
+        _settings.UiFontId = "calsans";
         _settings.UiDensity = UiDensity.Comfortable;
         _settings.CornerStyle = CornerStyle.Rounded;
         _settings.BorderContrast = BorderContrast.Standard;
         _settings.FontScalePercent = 100;
-        ApplyAndSaveAppearance("Reset to AMOLED Pure Black defaults");
+        ApplyAndSaveAppearance("Reset to Fluent Dark defaults");
     }
 
     // ==================== AUTO-UPDATER & NEW VERSION DETECTOR ====================
@@ -2077,9 +2154,30 @@ public partial class MainWindow : Window
         if (IsLoaded) SaveSettingsNow();
     }
 
+    private void VaultInputs_Changed(object sender, RoutedEventArgs e)
+    {
+        if (VaultLabelPlaceholder != null)
+            VaultLabelPlaceholder.Visibility = string.IsNullOrEmpty(VaultLabelBox.Text) ? Visibility.Visible : Visibility.Collapsed;
+        if (VaultPwdPlaceholder != null)
+            VaultPwdPlaceholder.Visibility = string.IsNullOrEmpty(VaultPwdBox.Password) ? Visibility.Visible : Visibility.Collapsed;
+    }
+
+    private void VaultPwdBox_KeyDown(object sender, KeyEventArgs e)
+    {
+        if (e.Key == Key.Enter)
+        {
+            e.Handled = true;
+            AddVaultPassword_Click(sender, e);
+        }
+    }
+
     private void RefreshPasswordVaultUi()
     {
-        VaultPasswordList.ItemsSource = PasswordStore.Load();
+        var items = PasswordStore.Load();
+        VaultPasswordList.ItemsSource = items;
+        if (VaultEmptyHint != null)
+            VaultEmptyHint.Visibility = items.Count == 0 ? Visibility.Visible : Visibility.Collapsed;
+        VaultInputs_Changed(this, new RoutedEventArgs());
     }
 
     private void AddVaultPassword_Click(object sender, RoutedEventArgs e)
@@ -2220,9 +2318,9 @@ public partial class MainWindow : Window
         if (!installed)
         {
             CtxDot.Fill = Brushes.Transparent;
-            CtxDot.Stroke = new SolidColorBrush(Color.FromRgb(82, 82, 91));
+            CtxDot.Stroke = (Brush)FindResource("BorderStrongBrush");
             CtxDot.StrokeThickness = 1.3;
-            CtxMiniStatus.Foreground = new SolidColorBrush(Color.FromRgb(113, 113, 122));
+            CtxMiniStatus.Foreground = (Brush)FindResource("TextMutedBrush");
             CtxSettingsPillText.Text = "Not Installed";
             CtxSettingsPillText.Foreground = (Brush)FindResource("TextSecondaryBrush");
             CtxMenuDetailText.Text = $"Status: Not installed\nCurrent executable: {curExe}";
@@ -2244,7 +2342,7 @@ public partial class MainWindow : Window
             CtxMiniStatus.Foreground = (Brush)FindResource("TextSecondaryBrush");
             CtxSettingsPillText.Text = pathMatches ? $"Installed ({count} types)" : "Needs Update";
             CtxSettingsPillText.Foreground = pathMatches
-                ? Brushes.White
+                ? (Brush)FindResource("PureWhiteBrush")
                 : (Brush)FindResource("StatusWarnBrush");
 
             CtxMenuDetailText.Text =
@@ -2277,15 +2375,21 @@ public partial class MainWindow : Window
     private void UpdateQueueBadge()
     {
         int pending = _queue.Count(i => i.Status != QueueItemStatus.Completed);
+        bool hasAny = _queue.Count > 0;
+        bool hasDone = _queue.Any(i => i.Status == QueueItemStatus.Completed);
         NavQueueBadge.Visibility = pending > 0 ? Visibility.Visible : Visibility.Collapsed;
         NavQueueBadgeText.Text = pending.ToString();
         NavQueueBadge.ToolTip = pending == 1
             ? "1 archive waiting in Batch Queue"
             : $"{pending:N0} archives waiting in Batch Queue";
-        QueueEmptyState.Visibility = _queue.Count == 0 ? Visibility.Visible : Visibility.Collapsed;
+        QueueEmptyState.Visibility = hasAny ? Visibility.Collapsed : Visibility.Visible;
+        QueueMoveUpBtn.IsEnabled = hasAny;
+        QueueMoveDownBtn.IsEnabled = hasAny;
+        QueueRemoveBtn.IsEnabled = hasAny;
+        QueueClearDoneBtn.IsEnabled = hasDone;
         long totalUnp = _queue.Where(i => i.Status != QueueItemStatus.Completed).Sum(i => i.UncompressedBytes);
         QueueSubtitle.Text = pending > 0
-            ? $"{pending} archive(s) queued (~{FormatHelper.FormatBytes(totalUnp)} uncompressed). Multi-part sets are auto-grouped."
+            ? $"{pending} archive(s) queued (~{FormatHelper.FormatBytes(totalUnp)} uncompressed). Double-click any row to inspect."
             : "Drop multiple archives to unpack sequentially. Multi-part sets are auto-grouped.";
     }
 
@@ -2558,6 +2662,9 @@ public partial class MainWindow : Window
 
             StatCompressed.Text = FormatHelper.FormatBytes(info.TotalCompressedBytes);
             StatVolumes.Text = info.Volumes.Count > 1 ? $"{info.Volumes.Count} volume parts" : "Single volume";
+            StatVolumes.ToolTip = info.Volumes.Count > 0
+                ? string.Join(Environment.NewLine, info.Volumes.Select((v, idx) => $"{idx + 1}. {v.FileName} ({FormatHelper.FormatBytes(v.CompressedBytes)})"))
+                : null;
             StatUncompressed.Text = info.HasUnknownUncompressedSize ? "Unknown" : FormatHelper.FormatBytes(info.TotalUncompressedBytes);
             StatFormat.Text = info.FormatLabel.ToUpperInvariant() + (info.IsEncrypted ? " · Encrypted" : "") + (info.IsSolid ? " · Solid" : "");
             StatFileCount.Text = $"{info.FileCount:N0} files";
@@ -2697,7 +2804,7 @@ public partial class MainWindow : Window
                     : 100.0;
                 DriveImpactBar.Value = usedPct;
                 DriveImpactBar.Foreground = plan.FinalFreeIfKept >= 0
-                    ? (Brush)FindResource("PureWhiteBrush")
+                    ? (Brush)FindResource("AccentBrush")
                     : (Brush)FindResource("StatusDangerBrush");
                 DriveImpactUsedText.Text = $"Needs {FormatHelper.FormatBytes(plan.EstimatedDiskBytes)} of {FormatHelper.FormatBytes(plan.DestFreeNow)} free";
                 DriveImpactAfterText.Text = plan.FinalFreeIfKept >= 0
@@ -3290,6 +3397,21 @@ public partial class MainWindow : Window
             UpdateQueueBadge();
         }
         NavQueue.IsChecked = true;
+    }
+
+    private void QueueDeleteCheck_Changed(object sender, RoutedEventArgs e)
+    {
+        if (QueueVerifyCheck != null)
+            QueueVerifyCheck.IsEnabled = QueueDeleteCheck.IsChecked == true;
+    }
+
+    private async void QueueGrid_DoubleClick(object sender, MouseButtonEventArgs e)
+    {
+        if (QueueGrid.SelectedItem is QueueItem item && File.Exists(item.PrimaryPath))
+        {
+            NavExtract.IsChecked = true;
+            await LoadArchiveAsync(item.PrimaryPath);
+        }
     }
 
     private async void AddQueueFiles_Click(object sender, RoutedEventArgs e)

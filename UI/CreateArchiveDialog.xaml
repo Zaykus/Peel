@@ -3,9 +3,12 @@
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
         xmlns:shell="clr-namespace:System.Windows.Shell;assembly=PresentationFramework"
         Title="Create Archive"
-        Width="540" SizeToContent="Height"
+        Width="560" SizeToContent="Height"
         WindowStartupLocation="CenterOwner"
         ResizeMode="NoResize"
+        AllowDrop="True"
+        DragOver="Dialog_DragOver"
+        Drop="Dialog_Drop"
         Style="{StaticResource PeelWindowStyle}">
 
     <shell:WindowChrome.WindowChrome>
@@ -45,13 +48,14 @@
                             <ColumnDefinition Width="Auto" />
                         </Grid.ColumnDefinitions>
                         <StackPanel Grid.Column="0" Margin="0,0,10,0">
-                            <TextBlock Text="SOURCE ITEMS" Style="{StaticResource SectionLabel}" />
+                            <TextBlock Text="SOURCE ITEMS (DROP FILES OR FOLDERS HERE)" Style="{StaticResource SectionLabel}" />
                             <TextBlock x:Name="SourcesSummaryText" Text="No files selected" FontSize="12" Foreground="{DynamicResource TextPrimaryBrush}"
                                        TextTrimming="CharacterEllipsis" Margin="0,3,0,0" />
                         </StackPanel>
                         <StackPanel Grid.Column="1" Orientation="Horizontal" VerticalAlignment="Center">
                             <Button Style="{StaticResource GhostButton}" Content="+ Files" Padding="8,4" Margin="0,0,4,0" Click="AddFiles_Click" />
-                            <Button Style="{StaticResource GhostButton}" Content="+ Folder" Padding="8,4" Click="AddFolder_Click" />
+                            <Button Style="{StaticResource GhostButton}" Content="+ Folder" Padding="8,4" Margin="0,0,4,0" Click="AddFolder_Click" />
+                            <Button x:Name="ClearSourcesBtn" Style="{StaticResource GhostButton}" Content="Clear" Padding="8,4" Visibility="Collapsed" Click="ClearSources_Click" />
                         </StackPanel>
                     </Grid>
                 </Border>
@@ -114,8 +118,16 @@
                         <ColumnDefinition Width="*" />
                         <ColumnDefinition Width="Auto" />
                     </Grid.ColumnDefinitions>
-                    <PasswordBox x:Name="PwdBox" Grid.Column="0" Height="36" />
+                    <Grid Grid.Column="0">
+                        <PasswordBox x:Name="PwdBox" Height="36" Padding="10,6,36,6" />
+                        <TextBox x:Name="PlainPwdBox" Height="36" Padding="10,6,36,6" Visibility="Collapsed" />
+                        <Button Style="{StaticResource GhostButton}" Width="30" Height="28" Padding="0" HorizontalAlignment="Right" VerticalAlignment="Center" Margin="0,0,4,0"
+                                ToolTip="Show / hide password" Click="TogglePwdEye_Click">
+                            <Path Data="{StaticResource IconEye}" Width="14" Height="14" Stretch="Uniform" Stroke="{DynamicResource TextMutedBrush}" StrokeThickness="1.7" />
+                        </Button>
+                    </Grid>
                     <CheckBox x:Name="EncryptNamesCheck" Grid.Column="1" Content="Encrypt file names" IsChecked="True"
+                              ToolTip="Hides file names inside .7z archives (7-Zip header encryption)"
                               Foreground="{DynamicResource TextSecondaryBrush}" FontSize="12" Margin="12,0,0,0" VerticalAlignment="Center" />
                 </Grid>
 

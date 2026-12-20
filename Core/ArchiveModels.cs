@@ -403,5 +403,5 @@ public sealed class RecentArchiveItem
     public long CompressedBytes { get; set; }
     public string FormatLabel { get; set; } = "";
     public DateTime LastOpenedUtc { get; set; } = DateTime.UtcNow;
-    public string MetaText => $"{FormatLabel} · {FormatHelper.FormatBytes(CompressedBytes)}";
+    public string MetaText => $"{FormatLabel.ToUpperInvariant()} · {FormatHelper.FormatBytes(CompressedBytes)}";
 }

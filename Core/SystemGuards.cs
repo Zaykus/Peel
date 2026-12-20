@@ -147,13 +147,13 @@ public static class DwmHelper
     [DllImport("dwmapi.dll")]
     private static extern int DwmSetWindowAttribute(IntPtr hwnd, int attr, ref int attrValue, int attrSize);
 
-    public static void ApplyDarkRoundedWindow(Window window, bool isDark = true)
+    public static void ApplyDarkRoundedWindow(Window window, bool? isDark = null)
     {
         try
         {
             IntPtr hwnd = new WindowInteropHelper(window).Handle;
             if (hwnd == IntPtr.Zero) return;
-            int dark = isDark ? 1 : 0;
+            int dark = (isDark ?? ThemeManager.IsCurrentThemeDark) ? 1 : 0;
             DwmSetWindowAttribute(hwnd, DWMWA_USE_IMMERSIVE_DARK_MODE, ref dark, sizeof(int));
             int round = DWMWCP_ROUND;
             DwmSetWindowAttribute(hwnd, DWMWA_WINDOW_CORNER_PREFERENCE, ref round, sizeof(int));

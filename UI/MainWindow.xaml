@@ -203,6 +203,7 @@
                         <MenuItem Header="_File">
                             <MenuItem Header="Browse PC (Home)" Click="NavToHome_Click" />
                             <MenuItem Header="Open Archive Dialog..." InputGestureText="Ctrl+O" Click="OpenArchive_Click" />
+                            <MenuItem Header="Create Archive..." InputGestureText="Ctrl+N" Click="CreateArchive_Click" />
                             <MenuItem x:Name="RecentFilesMenu" Header="Recent Archives" IsEnabled="False" />
                             <MenuItem Header="Add Multiple to Queue..." Click="AddQueueFiles_Click" />
                             <Separator />
@@ -211,6 +212,7 @@
                             <MenuItem Header="Exit" InputGestureText="Alt+F4" Click="CloseWindow_Click" />
                         </MenuItem>
                         <MenuItem Header="_Archive">
+                            <MenuItem Header="Explore Loaded Archive Inside Browse PC" Click="ExploreCurrentArchive_Click" />
                             <MenuItem Header="Start Extraction" InputGestureText="Ctrl+E" Click="StartExtract_Click" />
                             <MenuItem Header="Verify Integrity (CRC32)" InputGestureText="Ctrl+T" Click="VerifyOnly_Click" />
                             <MenuItem Header="Extract Selected Files..." Click="ExtractSelected_Click" />
@@ -218,7 +220,10 @@
                             <MenuItem Header="Add Current Archive to Queue" Click="AddCurrentToQueue_Click" />
                         </MenuItem>
                         <MenuItem Header="_Tools">
+                            <MenuItem Header="Checksum Calculator (SHA-256 / MD5)..." InputGestureText="Ctrl+H" Click="OpenHashTool_Click" />
+                            <MenuItem x:Name="MenuOpenInFm" Header="Open Current Folder in File Manager" Click="OpenCurrentFolderInFm_Click" />
                             <MenuItem Header="Refresh Storage Drives &amp; Folder" InputGestureText="F5" Click="RefreshDrives_Click" />
+                            <Separator />
                             <MenuItem Header="Install / Update Explorer Right-Click Menu" Click="InstallCtxMenu_Click" />
                             <MenuItem Header="Remove Explorer Right-Click Menu" Click="RemoveCtxMenu_Click" />
                             <Separator />
@@ -499,21 +504,30 @@
                                                 <DataTemplate>
                                                     <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
                                                         <Button Style="{StaticResource GhostButton}" Padding="6,3" FontSize="12"
-                                                                Click="HomeBreadcrumb_Click" Tag="{Binding FullPath}">
-                                                            <TextBlock Text="{Binding Label}">
-                                                                <TextBlock.Style>
-                                                                    <Style TargetType="TextBlock">
-                                                                        <Setter Property="Foreground" Value="#A1A1AA" />
-                                                                        <Setter Property="FontWeight" Value="Medium" />
-                                                                        <Style.Triggers>
-                                                                            <DataTrigger Binding="{Binding IsLast}" Value="True">
-                                                                                <Setter Property="Foreground" Value="#FFFFFF" />
-                                                                                <Setter Property="FontWeight" Value="SemiBold" />
-                                                                            </DataTrigger>
-                                                                        </Style.Triggers>
-                                                                    </Style>
-                                                                </TextBlock.Style>
-                                                            </TextBlock>
+                                                                Click="HomeBreadcrumb_Click" Tag="{Binding}">
+                                                            <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                                                                <Path Data="{StaticResource IconLayers}" Width="11" Height="11" Stretch="Uniform"
+                                                                      Stroke="#FFFFFF" StrokeThickness="1.8" Margin="0,0,5,0" VerticalAlignment="Center"
+                                                                      Visibility="{Binding IsArchiveRoot, Converter={StaticResource BoolToVis}}" />
+                                                                <TextBlock Text="{Binding Label}">
+                                                                    <TextBlock.Style>
+                                                                        <Style TargetType="TextBlock">
+                                                                            <Setter Property="Foreground" Value="#A1A1AA" />
+                                                                            <Setter Property="FontWeight" Value="Medium" />
+                                                                            <Style.Triggers>
+                                                                                <DataTrigger Binding="{Binding IsArchiveRoot}" Value="True">
+                                                                                    <Setter Property="Foreground" Value="#FFFFFF" />
+                                                                                    <Setter Property="FontWeight" Value="SemiBold" />
+                                                                                </DataTrigger>
+                                                                                <DataTrigger Binding="{Binding IsLast}" Value="True">
+                                                                                    <Setter Property="Foreground" Value="#FFFFFF" />
+                                                                                    <Setter Property="FontWeight" Value="SemiBold" />
+                                                                                </DataTrigger>
+                                                                            </Style.Triggers>
+                                                                        </Style>
+                                                                    </TextBlock.Style>
+                                                                </TextBlock>
+                                                            </StackPanel>
                                                         </Button>
                                                         <Path Data="{StaticResource IconChevronRight}" Width="10" Height="10" Stretch="Uniform"
                                                               Stroke="#52525C" StrokeThickness="1.8" VerticalAlignment="Center" Margin="1,0">
@@ -542,7 +556,7 @@
 
                             <!-- Inline Search + Archives-Only Pill -->
                             <StackPanel Grid.Column="2" Orientation="Horizontal">
-                                <Grid Width="195" Margin="0,0,8,0">
+                                <Grid Width="195">
                                     <TextBox x:Name="HomeFilterBox" Height="34" Padding="32,6,10,6"
                                              TextChanged="HomeFilterBox_TextChanged" KeyDown="HomeFilterBox_KeyDown" />
                                     <Path Data="{StaticResource IconSearch}" Width="13" Height="13" Stretch="Uniform" Stroke="#71717A" StrokeThickness="1.8"
@@ -552,47 +566,113 @@
                                 </Grid>
 
                                 <ToggleButton x:Name="HomeArchivesOnlyToggle" Style="{StaticResource PillToggleStyle}"
-                                              Content="Archives only" IsChecked="True"
+                                              Content="Archives only" IsChecked="True" Margin="8,0,0,0"
                                               Checked="HomeArchivesOnly_Changed" Unchecked="HomeArchivesOnly_Changed"
                                               ToolTip="Hide non-archive files (folders remain visible)" />
                             </StackPanel>
                         </Grid>
 
-                        <!-- Row 1: Quick Access Location Pill Strip -->
-                        <ScrollViewer Grid.Row="1" HorizontalScrollBarVisibility="Hidden" VerticalScrollBarVisibility="Disabled" Margin="0,0,0,10">
-                            <ItemsControl x:Name="QuickPlacesList">
-                                <ItemsControl.ItemsPanel>
-                                    <ItemsPanelTemplate>
-                                        <StackPanel Orientation="Horizontal" />
-                                    </ItemsPanelTemplate>
-                                </ItemsControl.ItemsPanel>
-                                <ItemsControl.ItemTemplate>
-                                    <DataTemplate>
-                                        <Button Click="QuickPlace_Click" Tag="{Binding TargetPath}">
-                                            <Button.Style>
-                                                <Style TargetType="Button" BasedOn="{StaticResource QuickPillButton}">
-                                                    <Style.Triggers>
-                                                        <DataTrigger Binding="{Binding IsActive}" Value="True">
-                                                            <Setter Property="Background" Value="#1C1C24" />
-                                                            <Setter Property="BorderBrush" Value="#FFFFFF" />
-                                                            <Setter Property="Foreground" Value="#FFFFFF" />
-                                                            <Setter Property="FontWeight" Value="SemiBold" />
-                                                        </DataTrigger>
-                                                    </Style.Triggers>
-                                                </Style>
-                                            </Button.Style>
+                        <!-- Row 1: Quick Access Location Pill Strip OR Contextual Virtual-Archive Action Ribbon -->
+                        <Grid Grid.Row="1" Margin="0,0,0,10">
+                            <!-- Mode A: Disk Quick Access Strip + Optional RustyFiles Companion Pill -->
+                            <Grid x:Name="HomeQuickPlacesBar">
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="*" />
+                                    <ColumnDefinition Width="Auto" />
+                                </Grid.ColumnDefinitions>
+                                <ScrollViewer Grid.Column="0" HorizontalScrollBarVisibility="Hidden" VerticalScrollBarVisibility="Disabled">
+                                    <ItemsControl x:Name="QuickPlacesList">
+                                        <ItemsControl.ItemsPanel>
+                                            <ItemsPanelTemplate>
+                                                <StackPanel Orientation="Horizontal" />
+                                            </ItemsPanelTemplate>
+                                        </ItemsControl.ItemsPanel>
+                                        <ItemsControl.ItemTemplate>
+                                            <DataTemplate>
+                                                <Button Click="QuickPlace_Click" Tag="{Binding TargetPath}">
+                                                    <Button.Style>
+                                                        <Style TargetType="Button" BasedOn="{StaticResource QuickPillButton}">
+                                                            <Style.Triggers>
+                                                                <DataTrigger Binding="{Binding IsActive}" Value="True">
+                                                                    <Setter Property="Background" Value="#1C1C24" />
+                                                                    <Setter Property="BorderBrush" Value="#FFFFFF" />
+                                                                    <Setter Property="Foreground" Value="#FFFFFF" />
+                                                                    <Setter Property="FontWeight" Value="SemiBold" />
+                                                                </DataTrigger>
+                                                            </Style.Triggers>
+                                                        </Style>
+                                                    </Button.Style>
+                                                    <StackPanel Orientation="Horizontal">
+                                                        <Path Data="{StaticResource IconSparkle}" Width="11" Height="11" Stretch="Uniform"
+                                                              Stroke="{Binding Foreground, RelativeSource={RelativeSource AncestorType=Button}}" StrokeThickness="1.8"
+                                                              VerticalAlignment="Center" Margin="0,0,5,0"
+                                                              Visibility="{Binding IsDetected, Converter={StaticResource BoolToVis}}" />
+                                                        <TextBlock Text="{Binding Label}" VerticalAlignment="Center" />
+                                                    </StackPanel>
+                                                </Button>
+                                            </DataTemplate>
+                                        </ItemsControl.ItemTemplate>
+                                    </ItemsControl>
+                                </ScrollViewer>
+
+                                <!-- Auto-detected RustyFiles Companion Dropdown Pill -->
+                                <Button x:Name="RustyFilesPillBtn" Grid.Column="1" Style="{StaticResource QuickPillButton}" Margin="8,0,0,0"
+                                        Visibility="Collapsed" Click="RustyFilesPill_Click" ToolTip="Open in RustyFiles or jump to recent RustyFiles folders">
+                                    <StackPanel Orientation="Horizontal">
+                                        <Ellipse Width="5" Height="5" Fill="#22C55E" VerticalAlignment="Center" Margin="0,0,6,0" />
+                                        <TextBlock Text="RustyFiles" VerticalAlignment="Center" />
+                                        <Path Data="{StaticResource IconChevronDown}" Width="9" Height="9" Stretch="Uniform"
+                                              Stroke="{Binding Foreground, RelativeSource={RelativeSource AncestorType=Button}}" StrokeThickness="1.8"
+                                              VerticalAlignment="Center" Margin="5,0,0,0" />
+                                    </StackPanel>
+                                </Button>
+                            </Grid>
+
+                            <!-- Mode B: Contextual Ribbon shown while exploring INSIDE an archive like a folder! -->
+                            <Border x:Name="HomeArchiveRibbon" Background="#0C0C11" BorderBrush="#2B2B36" BorderThickness="1" CornerRadius="8"
+                                    Padding="10,5" Visibility="Collapsed">
+                                <Grid>
+                                    <Grid.ColumnDefinitions>
+                                        <ColumnDefinition Width="Auto" />
+                                        <ColumnDefinition Width="*" />
+                                        <ColumnDefinition Width="Auto" />
+                                    </Grid.ColumnDefinitions>
+
+                                    <Button Grid.Column="0" Style="{StaticResource GhostButton}" Padding="8,4" Margin="0,0,10,0" Click="ExitVirtualArchive_Click">
+                                        <StackPanel Orientation="Horizontal">
+                                            <Path Data="{StaticResource IconArrowLeft}" Style="{StaticResource VecIcon}" Width="12" Height="12" Margin="0,0,6,0" />
+                                            <TextBlock Text="Exit Archive" FontSize="12" />
+                                        </StackPanel>
+                                    </Button>
+
+                                    <StackPanel Grid.Column="1" Orientation="Horizontal" VerticalAlignment="Center">
+                                        <Border Background="#181822" BorderBrush="#323240" BorderThickness="1" CornerRadius="5" Padding="6,2" Margin="0,0,8,0">
+                                            <TextBlock x:Name="VirtualArchiveFormatText" Text="RAR" FontFamily="{StaticResource FontMono}" FontSize="10" FontWeight="SemiBold" Foreground="#FFFFFF" />
+                                        </Border>
+                                        <TextBlock x:Name="VirtualArchiveInfoText" Text="" FontSize="12" Foreground="{StaticResource TextSecondaryBrush}"
+                                                   TextTrimming="CharacterEllipsis" VerticalAlignment="Center" />
+                                    </StackPanel>
+
+                                    <StackPanel Grid.Column="2" Orientation="Horizontal">
+                                        <Button Style="{StaticResource GhostButton}" Height="28" Padding="9,0" Margin="0,0,4,0" Click="VirtualArchiveVerify_Click">
                                             <StackPanel Orientation="Horizontal">
-                                                <Path Data="{StaticResource IconSparkle}" Width="11" Height="11" Stretch="Uniform"
-                                                      Stroke="{Binding Foreground, RelativeSource={RelativeSource AncestorType=Button}}" StrokeThickness="1.8"
-                                                      VerticalAlignment="Center" Margin="0,0,5,0"
-                                                      Visibility="{Binding IsDetected, Converter={StaticResource BoolToVis}}" />
-                                                <TextBlock Text="{Binding Label}" VerticalAlignment="Center" />
+                                                <Path Data="{StaticResource IconShieldCheck}" Style="{StaticResource VecIcon}" Width="12" Height="12" Margin="0,0,5,0" />
+                                                <TextBlock Text="Verify" FontSize="11" />
                                             </StackPanel>
                                         </Button>
-                                    </DataTemplate>
-                                </ItemsControl.ItemTemplate>
-                            </ItemsControl>
-                        </ScrollViewer>
+                                        <Button Height="28" Padding="10,0" Margin="0,0,6,0" Click="VirtualArchiveSmartExtract_Click" ToolTip="Extract right beside this archive (anti-folder-bomb)">
+                                            <TextBlock Text="Smart Extract Here" FontSize="11" />
+                                        </Button>
+                                        <Button Height="28" Padding="10,0" Margin="0,0,6,0" Click="VirtualArchivePeel_Click" ToolTip="Open Space Planner with Peel &amp; Delete armed">
+                                            <TextBlock Text="Peel &amp; Delete..." FontSize="11" Foreground="#F59E0B" />
+                                        </Button>
+                                        <Button Style="{StaticResource PrimaryWhiteButton}" Height="28" Padding="11,0" Click="VirtualArchiveOpenPlanner_Click">
+                                            <TextBlock Text="Extract &amp; Plan" FontSize="11" Foreground="#000000" FontWeight="SemiBold" />
+                                        </Button>
+                                    </StackPanel>
+                                </Grid>
+                            </Border>
+                        </Grid>
 
                         <!-- Row 2: Live Virtualized Explorer File Table -->
                         <Border Grid.Row="2" Background="#050506" BorderBrush="#1C1C21" BorderThickness="1" CornerRadius="10" ClipToBounds="True">
@@ -601,12 +681,20 @@
                                           VirtualizingPanel.IsVirtualizing="True" VirtualizingPanel.VirtualizationMode="Recycling"
                                           MouseDoubleClick="HomeBrowserGrid_DoubleClick" PreviewKeyDown="HomeBrowserGrid_KeyDown">
                                     <DataGrid.ContextMenu>
-                                        <ContextMenu>
-                                            <MenuItem Header="Open in Peel (Extract &amp; Plan)" Click="HomeCtxOpen_Click" />
-                                            <MenuItem Header="Browse Files Inside Archive" Click="HomeCtxInspect_Click" />
-                                            <MenuItem Header="Add to Batch Queue" Click="HomeCtxQueue_Click" />
+                                        <ContextMenu Opened="HomeContextMenu_Opened">
+                                            <MenuItem x:Name="HomeCtxExplore" Header="Explore Inside Archive" InputGestureText="Enter" Click="HomeCtxExplore_Click" />
+                                            <MenuItem x:Name="HomeCtxPlanner" Header="Extract &amp; Space Planner..." Click="HomeCtxOpen_Click" />
+                                            <MenuItem x:Name="HomeCtxSmartExtract" Header="Smart Extract Here" Click="HomeCtxSmartExtract_Click" />
+                                            <MenuItem x:Name="HomeCtxPeel" Header="Peel &amp; Delete Parts..." Click="HomeCtxPeel_Click" />
+                                            <MenuItem x:Name="HomeCtxVerify" Header="Verify Integrity (CRC32)" Click="HomeCtxVerify_Click" />
+                                            <MenuItem x:Name="HomeCtxQuickLook" Header="Quick Look Preview" InputGestureText="Space" Click="HomeCtxQuickLook_Click" />
+                                            <MenuItem x:Name="HomeCtxExtractEntry" Header="Extract Selected from Archive..." Click="HomeExtractSelectedEntries_Click" />
+                                            <MenuItem x:Name="HomeCtxQueue" Header="Add to Batch Queue" Click="HomeCtxQueue_Click" />
                                             <Separator />
-                                            <MenuItem Header="Show in Windows Explorer" Click="HomeCtxReveal_Click" />
+                                            <MenuItem x:Name="HomeCtxCompress" Header="Compress with Peel..." Click="HomeCtxCompress_Click" />
+                                            <MenuItem x:Name="HomeCtxHash" Header="Compute Checksums (SHA-256 / MD5)..." Click="HomeCtxHash_Click" />
+                                            <Separator />
+                                            <MenuItem x:Name="HomeCtxReveal" Header="Show in File Manager" Click="HomeCtxReveal_Click" />
                                             <MenuItem Header="Copy Full Path" Click="HomeCtxCopyPath_Click" />
                                         </ContextMenu>
                                     </DataGrid.ContextMenu>
@@ -640,6 +728,9 @@
                                                             <Path Data="{StaticResource IconLayers}" Width="14" Height="14" Stretch="Uniform"
                                                                   Stroke="#FFFFFF" StrokeThickness="1.75"
                                                                   Visibility="{Binding IsArchive, Converter={StaticResource BoolToVis}}" />
+                                                            <Path Data="{StaticResource IconFiles}" Width="14" Height="14" Stretch="Uniform"
+                                                                  Stroke="#878792" StrokeThickness="1.6"
+                                                                  Visibility="{Binding IsPlainFile, Converter={StaticResource BoolToVis}}" />
                                                         </Grid>
 
                                                         <!-- Filename + Inline Badges -->
@@ -651,8 +742,12 @@
                                                                         <Setter Property="Foreground" Value="#878792" />
                                                                         <Setter Property="FontWeight" Value="Normal" />
                                                                         <Style.Triggers>
+                                                                            <DataTrigger Binding="{Binding IsArchiveEntry}" Value="True">
+                                                                                <Setter Property="Foreground" Value="#F1F1F4" />
+                                                                                <Setter Property="FontWeight" Value="Medium" />
+                                                                            </DataTrigger>
                                                                             <DataTrigger Binding="{Binding IsDirectory}" Value="True">
-                                                                                <Setter Property="Foreground" Value="#E4E4E7" />
+                                                                                <Setter Property="Foreground" Value="#FFFFFF" />
                                                                                 <Setter Property="FontWeight" Value="Medium" />
                                                                             </DataTrigger>
                                                                             <DataTrigger Binding="{Binding IsArchive}" Value="True">
@@ -733,7 +828,7 @@
                                                     <Setter Property="Foreground" Value="#E4E4E7" />
                                                     <Style.Triggers>
                                                         <DataTrigger Binding="{Binding IsDirectory}" Value="True">
-                                                            <Setter Property="Foreground" Value="{StaticResource TextPlaceholderBrush}" />
+                                                            <Setter Property="Foreground" Value="{StaticResource TextMutedBrush}" />
                                                         </DataTrigger>
                                                     </Style.Triggers>
                                                 </Style>
@@ -753,14 +848,42 @@
                                             </DataGridTextColumn.ElementStyle>
                                         </DataGridTextColumn>
 
-                                        <!-- 1-Click Quick-Pick Action Column -->
-                                        <DataGridTemplateColumn Header="" Width="86">
+                                        <!-- 1-Click Split Action Column (Explore + Dropdown Menu for archives, Preview for archive entries, chevron for folders) -->
+                                        <DataGridTemplateColumn Header="" Width="114">
                                             <DataGridTemplateColumn.CellTemplate>
                                                 <DataTemplate>
                                                     <Grid HorizontalAlignment="Right" Margin="0,0,4,0">
-                                                        <Button Style="{StaticResource RowQuickOpenButton}" Content="Open"
-                                                                Click="HomeRowOpen_Click" Tag="{Binding}"
-                                                                Visibility="{Binding IsArchive, Converter={StaticResource BoolToVis}}" />
+                                                        <!-- Disk Archive Split Action: [Explore] [v] -->
+                                                        <StackPanel Orientation="Horizontal" Visibility="{Binding IsArchive, Converter={StaticResource BoolToVis}}">
+                                                            <Button Style="{StaticResource RowQuickOpenButton}" Content="Explore" Padding="9,4"
+                                                                    Click="HomeRowExplore_Click" Tag="{Binding}" ToolTip="Explore archive contents like a folder" />
+                                                            <Button Style="{StaticResource RowQuickOpenButton}" Padding="6,4" Margin="3,0,0,0"
+                                                                    Click="HomeRowDropdown_Click" Tag="{Binding}" ToolTip="More actions (Extract, Smart Extract, Peel, Verify, Hash)">
+                                                                <Path Data="{StaticResource IconChevronDown}" Width="9" Height="9" Stretch="Uniform"
+                                                                      Stroke="{Binding Foreground, RelativeSource={RelativeSource AncestorType=Button}}" StrokeThickness="2" />
+                                                            </Button>
+                                                        </StackPanel>
+
+                                                        <!-- Virtual Archive File Entry: [Preview] -->
+                                                        <Button Content="Preview" Padding="9,4"
+                                                                Click="HomeRowQuickLook_Click" Tag="{Binding}" ToolTip="Quick Look preview (Space)">
+                                                            <Button.Style>
+                                                                <Style TargetType="Button" BasedOn="{StaticResource RowQuickOpenButton}">
+                                                                    <Setter Property="Visibility" Value="Collapsed" />
+                                                                    <Style.Triggers>
+                                                                        <MultiDataTrigger>
+                                                                            <MultiDataTrigger.Conditions>
+                                                                                <Condition Binding="{Binding IsArchiveEntry}" Value="True" />
+                                                                                <Condition Binding="{Binding IsDirectory}" Value="False" />
+                                                                            </MultiDataTrigger.Conditions>
+                                                                            <Setter Property="Visibility" Value="Visible" />
+                                                                        </MultiDataTrigger>
+                                                                    </Style.Triggers>
+                                                                </Style>
+                                                            </Button.Style>
+                                                        </Button>
+
+                                                        <!-- Folder Drill-In Chevron -->
                                                         <Path Data="{StaticResource IconChevronRight}" Width="12" Height="12" Stretch="Uniform"
                                                               Stroke="#52525C" StrokeThickness="1.8" VerticalAlignment="Center" Margin="0,0,10,0"
                                                               Visibility="{Binding IsDirectory, Converter={StaticResource BoolToVis}}" />
@@ -792,7 +915,7 @@
                             </Grid>
                         </Border>
 
-                        <!-- Row 3: Slim 34px Footer Strip -->
+                        <!-- Row 3: Slim 34px Contextual Action Footer Strip -->
                         <Grid Grid.Row="3" Height="34" Margin="2,8,0,0">
                             <Grid.ColumnDefinitions>
                                 <ColumnDefinition Width="*" />
@@ -801,11 +924,31 @@
                             <TextBlock x:Name="HomeSummaryText" Grid.Column="0" Text="Loading..." FontSize="12"
                                        Foreground="{StaticResource TextMutedBrush}" VerticalAlignment="Center" TextTrimming="CharacterEllipsis" />
                             <StackPanel Grid.Column="1" Orientation="Horizontal" VerticalAlignment="Center">
+                                <Button x:Name="HomeExtractSelectedBtn" Style="{StaticResource PrimaryWhiteButton}" Height="30" Padding="12,0"
+                                        FontSize="12" Margin="0,0,8,0" Visibility="Collapsed" Click="HomeExtractSelectedEntries_Click">
+                                    <StackPanel Orientation="Horizontal">
+                                        <Path Data="{StaticResource IconDownload}" Width="12" Height="12" Stretch="Uniform" Stroke="#000000" StrokeThickness="2" Margin="0,0,6,0" VerticalAlignment="Center" />
+                                        <TextBlock x:Name="HomeExtractSelectedLabel" Text="Extract Selected" Foreground="#000000" FontWeight="SemiBold" VerticalAlignment="Center" />
+                                    </StackPanel>
+                                </Button>
+                                <Button x:Name="HomeCompressSelectedBtn" Height="30" Padding="11,0"
+                                        FontSize="12" Margin="0,0,8,0" Visibility="Collapsed" Click="HomeCompressSelected_Click">
+                                    <StackPanel Orientation="Horizontal">
+                                        <Path Data="{StaticResource IconPackage}" Style="{StaticResource VecIcon}" Width="12" Height="12" Margin="0,0,6,0" />
+                                        <TextBlock x:Name="HomeCompressSelectedLabel" Text="Compress" VerticalAlignment="Center" />
+                                    </StackPanel>
+                                </Button>
                                 <Button x:Name="HomeQueueSelectedBtn" Style="{StaticResource PrimaryWhiteButton}" Height="30" Padding="12,0"
                                         FontSize="12" Margin="0,0,8,0" Visibility="Collapsed" Click="HomeQueueSelected_Click">
                                     <StackPanel Orientation="Horizontal">
                                         <Path Data="{StaticResource IconPlus}" Width="11" Height="11" Stretch="Uniform" Stroke="#000000" StrokeThickness="2.2" Margin="0,0,6,0" VerticalAlignment="Center" />
                                         <TextBlock x:Name="HomeQueueSelectedLabel" Text="Queue Selected" Foreground="#000000" FontWeight="SemiBold" VerticalAlignment="Center" />
+                                    </StackPanel>
+                                </Button>
+                                <Button Style="{StaticResource GhostButton}" Height="30" Padding="10,0" Margin="0,0,4,0" Click="CreateArchive_Click" ToolTip="Create a new ZIP / 7Z / TAR archive (Ctrl+N)">
+                                    <StackPanel Orientation="Horizontal">
+                                        <Path Data="{StaticResource IconPackage}" Style="{StaticResource VecIcon}" Width="12" Height="12" Margin="0,0,5,0" />
+                                        <TextBlock Text="New Archive" FontSize="12" VerticalAlignment="Center" />
                                     </StackPanel>
                                 </Button>
                                 <Button Style="{StaticResource GhostButton}" Height="30" Padding="10,0" Content="File Dialog..." Click="OpenArchive_Click" />
@@ -1531,7 +1674,7 @@
                                 </Border>
 
                                 <DataGrid x:Name="EntriesGrid" Grid.Row="1" BorderThickness="0" VirtualizingPanel.IsVirtualizing="True" VirtualizingPanel.VirtualizationMode="Recycling"
-                                          MouseDoubleClick="EntriesGrid_DoubleClick">
+                                          MouseDoubleClick="EntriesGrid_DoubleClick" PreviewKeyDown="EntriesGrid_KeyDown">
                                     <DataGrid.ContextMenu>
                                         <ContextMenu>
                                             <MenuItem Header="Quick Preview File" Click="PreviewSelectedRow_Click" />
@@ -1735,8 +1878,104 @@
                     <ScrollViewer x:Name="ViewSettings" Margin="26,20,26,16" VerticalScrollBarVisibility="Auto" Visibility="Collapsed">
                         <StackPanel MaxWidth="860" HorizontalAlignment="Stretch">
                             <TextBlock Text="Tools &amp; Settings" Style="{StaticResource PageTitleStyle}" />
-                            <TextBlock Text="Windows Explorer right-click integration, 7-Zip fallback settings, and bundled native UnRAR64 runtime."
+                            <TextBlock Text="Companion file manager integration (RustyFiles / Explorer), workflow defaults, encrypted password vault, and engines."
                                        FontSize="12" Foreground="{StaticResource TextSecondaryBrush}" Margin="0,3,0,18" />
+
+                            <!-- Workflow & Companion File Manager (RustyFiles + Double-Click Default) -->
+                            <Border Style="{StaticResource AmoledCard}" Margin="0,0,0,14">
+                                <StackPanel>
+                                    <Grid Margin="0,0,0,10">
+                                        <Grid.ColumnDefinitions>
+                                            <ColumnDefinition Width="*" />
+                                            <ColumnDefinition Width="Auto" />
+                                        </Grid.ColumnDefinitions>
+                                        <TextBlock Grid.Column="0" Text="Browse Workflow &amp; Companion File Manager" FontSize="15" FontWeight="SemiBold" VerticalAlignment="Center" />
+                                        <Border x:Name="RustyStatusPill" Grid.Column="1" Background="#141418" BorderBrush="#27272E" BorderThickness="1" CornerRadius="10" Padding="10,3">
+                                            <TextBlock x:Name="RustyStatusPillText" Text="Explorer" FontSize="11" FontWeight="SemiBold" Foreground="#A1A1AA" />
+                                        </Border>
+                                    </Grid>
+
+                                    <Grid Margin="0,0,0,12">
+                                        <Grid.ColumnDefinitions>
+                                            <ColumnDefinition Width="*" />
+                                            <ColumnDefinition Width="12" />
+                                            <ColumnDefinition Width="*" />
+                                        </Grid.ColumnDefinitions>
+                                        <StackPanel Grid.Column="0">
+                                            <TextBlock Text="Double-Click Archive in Browse PC" FontSize="12" Foreground="{StaticResource TextSecondaryBrush}" Margin="0,0,0,6" />
+                                            <ComboBox x:Name="DoubleClickModeCombo" Height="36" SelectionChanged="DoubleClickModeCombo_SelectionChanged">
+                                                <ComboBoxItem Content="Explore inside archive (virtual folder)" IsSelected="True" />
+                                                <ComboBoxItem Content="Open in Extract &amp; Space Planner" />
+                                            </ComboBox>
+                                        </StackPanel>
+                                        <StackPanel Grid.Column="2">
+                                            <TextBlock Text="Preferred File Manager (Open / Reveal Folder)" FontSize="12" Foreground="{StaticResource TextSecondaryBrush}" Margin="0,0,0,6" />
+                                            <ComboBox x:Name="FileManagerCombo" Height="36" SelectionChanged="FileManagerCombo_SelectionChanged">
+                                                <ComboBoxItem Content="Auto (RustyFiles if installed)" IsSelected="True" />
+                                                <ComboBoxItem Content="RustyFiles" />
+                                                <ComboBoxItem Content="Windows Explorer" />
+                                            </ComboBox>
+                                        </StackPanel>
+                                    </Grid>
+
+                                    <TextBlock Text="RustyFiles Executable (MIT open-source companion — auto-detected for Open Output, DirectLook, and Recent Folders)"
+                                               FontSize="11" Foreground="{StaticResource TextMutedBrush}" Margin="0,0,0,6" />
+                                    <Grid>
+                                        <Grid.ColumnDefinitions>
+                                            <ColumnDefinition Width="*" />
+                                            <ColumnDefinition Width="Auto" />
+                                        </Grid.ColumnDefinitions>
+                                        <TextBox x:Name="RustyFilesPathBox" Grid.Column="0" Height="34" IsReadOnly="True" FontFamily="{StaticResource FontMono}" FontSize="11" />
+                                        <Button Grid.Column="1" Margin="8,0,0,0" Height="34" Content="Locate..." Click="BrowseRustyFiles_Click" />
+                                    </Grid>
+                                </StackPanel>
+                            </Border>
+
+                            <!-- Encrypted Password Vault (Windows DPAPI) -->
+                            <Border Style="{StaticResource AmoledCard}" Margin="0,0,0,14">
+                                <StackPanel>
+                                    <Grid Margin="0,0,0,8">
+                                        <Grid.ColumnDefinitions>
+                                            <ColumnDefinition Width="*" />
+                                            <ColumnDefinition Width="Auto" />
+                                        </Grid.ColumnDefinitions>
+                                        <StackPanel Grid.Column="0">
+                                            <TextBlock Text="Encrypted Password Vault (Windows DPAPI)" FontSize="15" FontWeight="SemiBold" />
+                                            <TextBlock Text="Stores frequently used archive passwords encrypted to your Windows user account and auto-tries them silently before prompting."
+                                                       FontSize="12" Foreground="{StaticResource TextSecondaryBrush}" TextWrapping="Wrap" Margin="0,2,12,0" />
+                                        </StackPanel>
+                                        <CheckBox x:Name="AutoTryVaultCheck" Grid.Column="1" Style="{StaticResource ToggleSwitchStyle}" IsChecked="True"
+                                                  VerticalAlignment="Center" Checked="AutoTryVaultCheck_Changed" Unchecked="AutoTryVaultCheck_Changed" />
+                                    </Grid>
+
+                                    <Grid Margin="0,6,0,10">
+                                        <Grid.ColumnDefinitions>
+                                            <ColumnDefinition Width="160" />
+                                            <ColumnDefinition Width="8" />
+                                            <ColumnDefinition Width="*" />
+                                            <ColumnDefinition Width="8" />
+                                            <ColumnDefinition Width="Auto" />
+                                        </Grid.ColumnDefinitions>
+                                        <TextBox x:Name="VaultLabelBox" Grid.Column="0" Height="34" ToolTip="Optional label (e.g. Site or Work)" />
+                                        <PasswordBox x:Name="VaultPwdBox" Grid.Column="2" Height="34" />
+                                        <Button Grid.Column="4" Height="34" Content="+ Save Password" Click="AddVaultPassword_Click" />
+                                    </Grid>
+
+                                    <ItemsControl x:Name="VaultPasswordList">
+                                        <ItemsControl.ItemTemplate>
+                                            <DataTemplate>
+                                                <Border Background="#08080B" BorderBrush="#1C1C21" BorderThickness="1" CornerRadius="7" Padding="10,6" Margin="0,0,0,6">
+                                                    <Grid>
+                                                        <TextBlock Text="{Binding MaskedDisplay}" FontFamily="{StaticResource FontMono}" FontSize="12" Foreground="#D4D4D8" VerticalAlignment="Center" />
+                                                        <Button Style="{StaticResource GhostButton}" HorizontalAlignment="Right" Padding="8,2" FontSize="11"
+                                                                Content="Remove" Click="RemoveVaultPassword_Click" Tag="{Binding Password}" />
+                                                    </Grid>
+                                                </Border>
+                                            </DataTemplate>
+                                        </ItemsControl.ItemTemplate>
+                                    </ItemsControl>
+                                </StackPanel>
+                            </Border>
 
                             <!-- Explorer Right-Click Integration -->
                             <Border Style="{StaticResource AmoledCard}" Margin="0,0,0,14">

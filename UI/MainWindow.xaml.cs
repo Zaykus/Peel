@@ -42,6 +42,9 @@ public partial class MainWindow : Window
 
     private AppSettings _settings = new();
     private ArchiveInfo? _currentArchive;
+    private ArchiveInfo? _virtualArchive;
+    private string _virtualSubPath = "";
+    private string? _virtualArchivePassword;
     private SpacePlan? _currentPlan;
     private ExtractionSummary? _lastSummary;
     private string? _currentPassword;
@@ -55,6 +58,8 @@ public partial class MainWindow : Window
     private bool _userToggledDeleteManually;
     private string _baseDestFolder = "";
     private int _logLineCount;
+
+    private bool IsInVirtualArchive => _virtualArchive != null;
 
     private readonly LaunchPayload _startupPayload;
 
@@ -119,11 +124,17 @@ public partial class MainWindow : Window
     {
         _settings = AppSettings.Load();
         SevenZipEngine.CustomSevenZipPath = _settings.CustomSevenZipPath;
+        FileManagerIntegration.CustomRustyFilesPath = _settings.CustomRustyFilesPath;
         QueueDestBox.Text = _settings.DefaultOutputRoot;
         AutoSubfolderCheck.IsChecked = _settings.CreateSubfolder;
         ConflictModeCombo.SelectedIndex = (int)_settings.ConflictMode;
         PostActionCombo.SelectedIndex = (int)_settings.PostAction;
+        DoubleClickModeCombo.SelectedIndex = (int)_settings.ArchiveDoubleClickAction;
+        FileManagerCombo.SelectedIndex = (int)_settings.PreferredFileManager;
+        AutoTryVaultCheck.IsChecked = _settings.AutoTryPasswordVault;
         ConsoleDrawer.Visibility = _settings.ConsoleVisible ? Visibility.Visible : Visibility.Collapsed;
+        RefreshFileManagerStatus();
+        RefreshPasswordVaultUi();
 
         // Restore window size/position clamped safely to virtual screen bounds
         Width = Math.Clamp(_settings.WindowWidth, MinWidth, SystemParameters.VirtualScreenWidth);
@@ -149,6 +160,10 @@ public partial class MainWindow : Window
     private void SaveSettingsNow()
     {
         _settings.CustomSevenZipPath = SevenZipEngine.CustomSevenZipPath;
+        _settings.CustomRustyFilesPath = FileManagerIntegration.CustomRustyFilesPath;
+        _settings.PreferredFileManager = (PreferredFileManager)Math.Clamp(FileManagerCombo.SelectedIndex, 0, 2);
+        _settings.ArchiveDoubleClickAction = (ArchiveDoubleClickAction)Math.Clamp(DoubleClickModeCombo.SelectedIndex, 0, 1);
+        _settings.AutoTryPasswordVault = AutoTryVaultCheck.IsChecked == true;
         if (!string.IsNullOrWhiteSpace(QueueDestBox.Text))
             _settings.DefaultOutputRoot = QueueDestBox.Text.Trim();
         _settings.PreferredOverflowDrive = GetSelectedOverflowDrive();
@@ -237,6 +252,12 @@ public partial class MainWindow : Window
     {
         if (payload.Files.Count == 0) return;
 
+        if (payload.Mode.Equals("compress", StringComparison.OrdinalIgnoreCase))
+        {
+            await RunCreateArchiveWorkflowAsync(payload.Files);
+            return;
+        }
+
         // If launched or dropped with a folder, open it straight in Browse PC!
         if (payload.Files.Count == 1 && Directory.Exists(payload.Files[0]))
         {
@@ -262,6 +283,13 @@ public partial class MainWindow : Window
 
         if (distinctPrimaries.Count == 0) return;
         string target = distinctPrimaries[0];
+
+        if (payload.Mode.Equals("explore", StringComparison.OrdinalIgnoreCase))
+        {
+            NavHome.IsChecked = true;
+            await EnterVirtualArchiveAsync(target, pushHistory: false);
+            return;
+        }
 
         if (payload.Mode.Equals("browse", StringComparison.OrdinalIgnoreCase))
             NavBrowse.IsChecked = true;
@@ -397,6 +425,8 @@ public partial class MainWindow : Window
             switch (e.Key)
             {
                 case Key.O: OpenArchive_Click(sender, e); e.Handled = true; break;
+                case Key.N: CreateArchive_Click(sender, e); e.Handled = true; break;
+                case Key.H: OpenHashTool_Click(sender, e); e.Handled = true; break;
                 case Key.T: VerifyOnly_Click(sender, e); e.Handled = true; break;
                 case Key.E: StartExtract_Click(sender, e); e.Handled = true; break;
                 case Key.L: FocusPathBar_Click(sender, e); e.Handled = true; break;
@@ -423,7 +453,11 @@ public partial class MainWindow : Window
         }
     }
 
-    // ==================== BROWSE PC (LIVE EXPLORER & QUICK-PICK HOME) ====================
+    // ==================== BROWSE PC (LIVE EXPLORER + VIRTUAL ARCHIVE BROWSING) ====================
+
+    private string CurrentHistoryToken => IsInVirtualArchive
+        ? $"__ARCH__|{_virtualArchive!.PrimaryPath}|{_virtualSubPath}"
+        : _currentBrowsePath;
 
     private void PopulateQuickPlaces()
     {
@@ -458,8 +492,10 @@ public partial class MainWindow : Window
 
             if (detected.Count > 0)
             {
+                _virtualArchive = null;
+                _virtualSubPath = "";
                 _currentBrowsePath = "__DETECTED__";
-                UpdateHomeChromeForPath("__DETECTED__");
+                UpdateHomeChromeForDiskPath("__DETECTED__");
                 BindHomeItems(detected);
                 HomeLoadingOverlay.Visibility = Visibility.Collapsed;
                 return;
@@ -467,13 +503,29 @@ public partial class MainWindow : Window
         }
         catch { }
 
-        // No archives auto-detected — land immediately in Downloads (or C:\) so live folders are ready!
         string userProfile = Environment.GetFolderPath(Environment.SpecialFolder.UserProfile);
         string downloads = Path.Combine(userProfile, "Downloads");
         string fallback = Directory.Exists(downloads)
             ? downloads
             : (_drives.FirstOrDefault()?.DriveRoot ?? @"C:\");
         await NavigateHomeAsync(fallback, pushHistory: false);
+    }
+
+    private async Task NavigateByHistoryTokenAsync(string token)
+    {
+        if (token.StartsWith("__ARCH__|", StringComparison.Ordinal))
+        {
+            var parts = token.Split('|', 3);
+            if (parts.Length >= 2 && File.Exists(parts[1]))
+            {
+                await EnterVirtualArchiveAsync(parts[1], parts.Length == 3 ? parts[2] : "", pushHistory: false);
+                return;
+            }
+            string fallbackDir = parts.Length >= 2 ? (Path.GetDirectoryName(parts[1]) ?? "__DETECTED__") : "__DETECTED__";
+            await NavigateHomeAsync(fallbackDir, pushHistory: false);
+            return;
+        }
+        await NavigateHomeAsync(token, pushHistory: false);
     }
 
     private async Task NavigateHomeAsync(string targetPath, bool pushHistory = true)
@@ -491,16 +543,20 @@ public partial class MainWindow : Window
             }
         }
 
-        if (pushHistory && !string.IsNullOrWhiteSpace(_currentBrowsePath)
-            && !string.Equals(_currentBrowsePath, targetPath, StringComparison.OrdinalIgnoreCase))
+        string curTok = CurrentHistoryToken;
+        if (pushHistory && !string.IsNullOrWhiteSpace(curTok)
+            && !string.Equals(curTok, targetPath, StringComparison.OrdinalIgnoreCase))
         {
-            _homeBackStack.Push(_currentBrowsePath);
+            _homeBackStack.Push(curTok);
             _homeForwardStack.Clear();
         }
 
+        _virtualArchive = null;
+        _virtualSubPath = "";
+        _virtualArchivePassword = null;
         _currentBrowsePath = targetPath;
         ExitPathEditMode();
-        UpdateHomeChromeForPath(targetPath);
+        UpdateHomeChromeForDiskPath(targetPath);
 
         _suppressHomeFilter = true;
         HomeFilterBox.Text = "";
@@ -547,9 +603,83 @@ public partial class MainWindow : Window
         }
     }
 
-    private void UpdateHomeChromeForPath(string path)
+    private async Task EnterVirtualArchiveAsync(string archivePath, string subPath = "", bool pushHistory = true)
+    {
+        if (!File.Exists(archivePath))
+        {
+            ShowToast("Archive no longer exists.", DialogTone.Warning);
+            return;
+        }
+
+        string targetTok = $"__ARCH__|{Path.GetFullPath(archivePath)}|{LocalFileBrowser.NormalizeVirtualPath(subPath)}";
+        string curTok = CurrentHistoryToken;
+        if (pushHistory && !string.IsNullOrWhiteSpace(curTok)
+            && !string.Equals(curTok, targetTok, StringComparison.OrdinalIgnoreCase))
+        {
+            _homeBackStack.Push(curTok);
+            _homeForwardStack.Clear();
+        }
+
+        string normSub = LocalFileBrowser.NormalizeVirtualPath(subPath);
+        if (_virtualArchive != null
+            && string.Equals(_virtualArchive.PrimaryPath, FormatHelper.DiscoverVolumeSet(archivePath).PrimaryVolume, StringComparison.OrdinalIgnoreCase))
+        {
+            _virtualSubPath = normSub;
+            UpdateHomeChromeForVirtualArchive();
+            ClearHomeFilterBox();
+            BindHomeItems(LocalFileBrowser.ListVirtualArchiveFolder(_virtualArchive, _virtualSubPath));
+            return;
+        }
+
+        _homeScanCts?.Cancel();
+        _homeScanCts?.Dispose();
+        _homeScanCts = new CancellationTokenSource();
+        var ct = _homeScanCts.Token;
+
+        HomeLoadingOverlay.Visibility = Visibility.Visible;
+        try
+        {
+            var (info, pwd) = await InspectWithVaultAsync(archivePath, ct);
+            if (info == null || ct.IsCancellationRequested) return;
+
+            _virtualArchive = info;
+            _virtualArchivePassword = pwd;
+            _virtualSubPath = normSub;
+            _settings.RecordRecentArchive(info);
+            SaveSettingsNow();
+            RefreshRecentArchivesUi();
+
+            ExitPathEditMode();
+            UpdateHomeChromeForVirtualArchive();
+            ClearHomeFilterBox();
+            BindHomeItems(LocalFileBrowser.ListVirtualArchiveFolder(info, _virtualSubPath));
+        }
+        catch (OperationCanceledException) { }
+        catch (Exception ex)
+        {
+            AppendLog($"Could not explore archive: {ex.Message}");
+            ConfirmDialog.Alert(this, "Could Not Explore Archive", ex.Message, tone: DialogTone.Danger);
+        }
+        finally
+        {
+            if (!ct.IsCancellationRequested)
+                HomeLoadingOverlay.Visibility = Visibility.Collapsed;
+        }
+    }
+
+    private void ClearHomeFilterBox()
+    {
+        _suppressHomeFilter = true;
+        HomeFilterBox.Text = "";
+        HomeFilterPlaceholder.Visibility = Visibility.Visible;
+        _suppressHomeFilter = false;
+    }
+
+    private void UpdateHomeChromeForDiskPath(string path)
     {
         bool isSpecial = path is "__DETECTED__" or "__RECENT__";
+        HomeQuickPlacesBar.Visibility = Visibility.Visible;
+        HomeArchiveRibbon.Visibility = Visibility.Collapsed;
         HomeBackBtn.IsEnabled = _homeBackStack.Count > 0;
         HomeForwardBtn.IsEnabled = _homeForwardStack.Count > 0;
         HomeArchivesOnlyToggle.Visibility = isSpecial ? Visibility.Collapsed : Visibility.Visible;
@@ -572,6 +702,24 @@ public partial class MainWindow : Window
         }
     }
 
+    private void UpdateHomeChromeForVirtualArchive()
+    {
+        if (_virtualArchive == null) return;
+        HomeQuickPlacesBar.Visibility = Visibility.Collapsed;
+        HomeArchiveRibbon.Visibility = Visibility.Visible;
+        HomeArchivesOnlyToggle.Visibility = Visibility.Collapsed;
+        HomeBackBtn.IsEnabled = _homeBackStack.Count > 0;
+        HomeForwardBtn.IsEnabled = _homeForwardStack.Count > 0;
+        HomeUpBtn.IsEnabled = true; // Up from archive root exits back to parent folder!
+
+        VirtualArchiveFormatText.Text = _virtualArchive.FormatLabel;
+        VirtualArchiveInfoText.Text = $"{_virtualArchive.FileCount:N0} files · {FormatHelper.FormatBytes(_virtualArchive.TotalUncompressedBytes)} unpacked"
+            + (_virtualArchive.IsMultiVolume ? $" · {_virtualArchive.Volumes.Count} parts" : "");
+
+        HomeBreadcrumbList.ItemsSource = LocalFileBrowser.BuildVirtualArchiveBreadcrumbs(_virtualArchive.PrimaryPath, _virtualSubPath);
+        HomeBreadcrumbScroll.ScrollToRightEnd();
+    }
+
     private void BindHomeItems(List<LocalBrowserItem> items)
     {
         _allBrowserItems.Clear();
@@ -587,6 +735,7 @@ public partial class MainWindow : Window
 
         int archives = 0;
         int folders = 0;
+        int files = 0;
         foreach (var item in _allBrowserItems)
         {
             if (string.IsNullOrEmpty(q)
@@ -597,6 +746,7 @@ public partial class MainWindow : Window
                 _visibleBrowserItems.Add(item);
                 if (item.IsDirectory) folders++;
                 else if (item.IsArchive) archives++;
+                else files++;
             }
         }
 
@@ -610,6 +760,12 @@ public partial class MainWindow : Window
                 HomeEmptyTitle.Text = $"No matches for \"{q}\"";
                 HomeEmptyDesc.Text = "Try clearing the filter or browsing a different folder.";
                 HomeEmptyActionBtn.Content = "Clear Filter";
+            }
+            else if (IsInVirtualArchive)
+            {
+                HomeEmptyTitle.Text = "This archive folder is empty";
+                HomeEmptyDesc.Text = "Click Exit Archive or use the breadcrumbs above to return.";
+                HomeEmptyActionBtn.Content = "Exit Archive";
             }
             else if (_currentBrowsePath == "__DETECTED__")
             {
@@ -641,31 +797,62 @@ public partial class MainWindow : Window
             HomeEmptyState.Visibility = Visibility.Collapsed;
         }
 
-        string countText = _currentBrowsePath switch
+        if (IsInVirtualArchive)
         {
-            "__DETECTED__" => $"{archives} archive set(s) detected across Quick Access",
-            "__RECENT__" => $"{archives} recent archive(s)",
-            _ => $"{archives} archive set(s) · {folders} folder(s)"
-        };
-        HomeSummaryText.Text = $"{countText}  ·  Click Open or double-click any row, or drop files anywhere";
+            HomeSummaryText.Text = $"{files} file(s) · {folders} folder(s) inside archive  ·  Press Space to Quick Look, check items to extract selectively";
+        }
+        else
+        {
+            string countText = _currentBrowsePath switch
+            {
+                "__DETECTED__" => $"{archives} archive set(s) detected across Quick Access",
+                "__RECENT__" => $"{archives} recent archive(s)",
+                _ => archives > 0 || files == 0
+                    ? $"{archives} archive set(s) · {folders} folder(s)"
+                    : $"{files} file(s) · {folders} folder(s)"
+            };
+            HomeSummaryText.Text = $"{countText}  ·  Double-click to explore archive, Space for Quick Look, or drop files anywhere";
+        }
     }
 
     private void UpdateHomeSelectionSummary()
     {
-        int selected = _allBrowserItems.Count(i => i.IsArchive && i.IsSelected);
-        if (selected > 0)
+        if (IsInVirtualArchive)
         {
-            HomeQueueSelectedBtn.Visibility = Visibility.Visible;
-            HomeQueueSelectedLabel.Text = $"Queue Selected ({selected})";
-        }
-        else
-        {
+            int sel = _allBrowserItems.Count(i => i.IsSelected);
             HomeQueueSelectedBtn.Visibility = Visibility.Collapsed;
+            HomeCompressSelectedBtn.Visibility = Visibility.Collapsed;
+            HomeExtractSelectedBtn.Visibility = sel > 0 ? Visibility.Visible : Visibility.Collapsed;
+            HomeExtractSelectedLabel.Text = $"Extract Selected ({sel})";
+            return;
         }
+
+        HomeExtractSelectedBtn.Visibility = Visibility.Collapsed;
+        int selAny = _allBrowserItems.Count(i => i.IsSelected);
+        int selArcs = _allBrowserItems.Count(i => i.IsArchive && i.IsSelected);
+
+        HomeCompressSelectedBtn.Visibility = selAny > 0 ? Visibility.Visible : Visibility.Collapsed;
+        HomeCompressSelectedLabel.Text = $"Compress ({selAny})";
+
+        HomeQueueSelectedBtn.Visibility = selArcs > 0 ? Visibility.Visible : Visibility.Collapsed;
+        HomeQueueSelectedLabel.Text = $"Queue ({selArcs})";
     }
 
-    private async Task ActivateBrowserItemAsync(LocalBrowserItem item, bool openInExplorerTab = false)
+    private async Task ActivateBrowserItemAsync(LocalBrowserItem item, bool forcePlanner = false, bool forceExplore = false)
     {
+        if (item.IsArchiveEntry)
+        {
+            if (item.IsDirectory)
+            {
+                await EnterVirtualArchiveAsync(item.PrimaryPath, item.VirtualRelativePath);
+            }
+            else
+            {
+                await QuickLookBrowserItemAsync(item);
+            }
+            return;
+        }
+
         if (item.IsDirectory)
         {
             await NavigateHomeAsync(item.PrimaryPath);
@@ -679,30 +866,100 @@ public partial class MainWindow : Window
             return;
         }
 
-        if (openInExplorerTab) NavBrowse.IsChecked = true;
-        else NavExtract.IsChecked = true;
+        if (item.IsArchive)
+        {
+            bool explore = forceExplore || (!forcePlanner && _settings.ArchiveDoubleClickAction == ArchiveDoubleClickAction.ExploreInside);
+            if (explore)
+            {
+                await EnterVirtualArchiveAsync(item.PrimaryPath);
+            }
+            else
+            {
+                NavExtract.IsChecked = true;
+                await LoadArchiveAsync(item.PrimaryPath);
+            }
+            return;
+        }
 
-        await LoadArchiveAsync(item.PrimaryPath);
+        // Plain disk file -> Quick Look!
+        await QuickLookBrowserItemAsync(item);
+    }
+
+    private async Task QuickLookBrowserItemAsync(LocalBrowserItem item)
+    {
+        if (item.IsDirectory) return;
+
+        if (!item.IsArchiveEntry)
+        {
+            if (!File.Exists(item.PrimaryPath)) return;
+            var dlg = new QuickLookDialog(item.PrimaryPath) { Owner = this };
+            dlg.ShowDialog();
+            return;
+        }
+
+        if (_isBusy || _virtualArchive == null) return;
+        if (item.TotalSizeBytes > 50L * 1024 * 1024)
+        {
+            ShowToast("File is over 50 MiB — check it and click Extract Selected instead.", DialogTone.Warning);
+            return;
+        }
+
+        _activeCts = new CancellationTokenSource();
+        SetBusy(true, $"Preparing Quick Look for {item.DisplayName}...");
+        try
+        {
+            string tempFile = await ArchiveInspector.ExtractSingleForPreviewAsync(
+                _virtualArchive, item.VirtualRelativePath, _virtualArchivePassword, _activeCts.Token);
+            var dlg = new QuickLookDialog(tempFile, item.DisplayName) { Owner = this };
+            dlg.ShowDialog();
+        }
+        catch (Exception ex)
+        {
+            AppendLog($"Quick Look failed: {ex.Message}");
+            ConfirmDialog.Alert(this, "Quick Look Failed", ex.Message, tone: DialogTone.Danger);
+        }
+        finally
+        {
+            _activeCts?.Dispose();
+            _activeCts = null;
+            SetBusy(false, "Ready");
+        }
     }
 
     private async void HomeBack_Click(object sender, RoutedEventArgs e)
     {
         if (_homeBackStack.Count == 0) return;
         string prev = _homeBackStack.Pop();
-        _homeForwardStack.Push(_currentBrowsePath);
-        await NavigateHomeAsync(prev, pushHistory: false);
+        _homeForwardStack.Push(CurrentHistoryToken);
+        await NavigateByHistoryTokenAsync(prev);
     }
 
     private async void HomeForward_Click(object sender, RoutedEventArgs e)
     {
         if (_homeForwardStack.Count == 0) return;
         string next = _homeForwardStack.Pop();
-        _homeBackStack.Push(_currentBrowsePath);
-        await NavigateHomeAsync(next, pushHistory: false);
+        _homeBackStack.Push(CurrentHistoryToken);
+        await NavigateByHistoryTokenAsync(next);
     }
 
     private async void HomeUp_Click(object sender, RoutedEventArgs e)
     {
+        if (IsInVirtualArchive)
+        {
+            if (string.IsNullOrEmpty(_virtualSubPath))
+            {
+                string parentDir = Path.GetDirectoryName(_virtualArchive!.PrimaryPath) ?? "__DETECTED__";
+                await NavigateHomeAsync(parentDir);
+            }
+            else
+            {
+                int idx = _virtualSubPath.LastIndexOf('\\');
+                string parentSub = idx > 0 ? _virtualSubPath[..idx] : "";
+                await EnterVirtualArchiveAsync(_virtualArchive!.PrimaryPath, parentSub);
+            }
+            return;
+        }
+
         if (_currentBrowsePath is "__DETECTED__" or "__RECENT__") return;
         try
         {
@@ -714,6 +971,14 @@ public partial class MainWindow : Window
 
     private async void HomeRefresh_Click(object sender, RoutedEventArgs e)
     {
+        if (IsInVirtualArchive && _virtualArchive != null)
+        {
+            string path = _virtualArchive.PrimaryPath;
+            string sub = _virtualSubPath;
+            _virtualArchive = null;
+            await EnterVirtualArchiveAsync(path, sub, pushHistory: false);
+            return;
+        }
         PopulateQuickPlaces();
         await NavigateHomeAsync(_currentBrowsePath, pushHistory: false);
     }
@@ -727,8 +992,154 @@ public partial class MainWindow : Window
     private async void HomeBreadcrumb_Click(object sender, RoutedEventArgs e)
     {
         e.Handled = true;
-        if ((sender as FrameworkElement)?.Tag is string target)
-            await NavigateHomeAsync(target);
+        if ((sender as FrameworkElement)?.Tag is BreadcrumbSegment seg)
+        {
+            if (seg.IsInsideArchive)
+                await EnterVirtualArchiveAsync(seg.FullPath, seg.VirtualSubPath);
+            else
+                await NavigateHomeAsync(seg.FullPath);
+        }
+    }
+
+    private async void ExitVirtualArchive_Click(object sender, RoutedEventArgs e)
+    {
+        string dir = _virtualArchive != null
+            ? (Path.GetDirectoryName(_virtualArchive.PrimaryPath) ?? _currentBrowsePath)
+            : _currentBrowsePath;
+        await NavigateHomeAsync(dir);
+    }
+
+    private async void VirtualArchiveOpenPlanner_Click(object sender, RoutedEventArgs e)
+    {
+        if (_virtualArchive == null) return;
+        string path = _virtualArchive.PrimaryPath;
+        NavExtract.IsChecked = true;
+        await LoadArchiveAsync(path);
+    }
+
+    private async void VirtualArchivePeel_Click(object sender, RoutedEventArgs e)
+    {
+        if (_virtualArchive == null) return;
+        await OpenArchiveInPeelModeAsync(_virtualArchive.PrimaryPath);
+    }
+
+    private async void VirtualArchiveSmartExtract_Click(object sender, RoutedEventArgs e)
+    {
+        if (_virtualArchive == null) return;
+        await SmartExtractArchiveInPlaceAsync(_virtualArchive.PrimaryPath);
+    }
+
+    private async void VirtualArchiveVerify_Click(object sender, RoutedEventArgs e)
+    {
+        if (_virtualArchive == null) return;
+        string path = _virtualArchive.PrimaryPath;
+        NavExtract.IsChecked = true;
+        await LoadArchiveAsync(path);
+        if (_currentArchive != null) VerifyOnly_Click(this, new RoutedEventArgs());
+    }
+
+    private async Task OpenArchiveInPeelModeAsync(string archivePath)
+    {
+        NavExtract.IsChecked = true;
+        await LoadArchiveAsync(archivePath);
+        if (_currentArchive != null)
+        {
+            _userToggledDeleteManually = true;
+            DeletePartsCheck.IsChecked = true;
+            VerifyFirstCheck.IsChecked = true;
+            AutoOverflowCheck.IsChecked = true;
+            ShowToast("Peel & Delete armed — review Space Plan and click Start.");
+        }
+    }
+
+    private async Task SmartExtractArchiveInPlaceAsync(string archivePath)
+    {
+        if (_isBusy || !File.Exists(archivePath)) return;
+        _activeCts = new CancellationTokenSource();
+        SetBusy(true, $"Smart extracting {Path.GetFileName(archivePath)}...");
+        var progress = new Progress<ProgressSnapshot>(ApplyProgress);
+
+        try
+        {
+            var (info, pwd) = await InspectWithVaultAsync(archivePath, _activeCts.Token);
+            if (info == null) return;
+
+            string baseDir = Path.GetDirectoryName(info.PrimaryPath) ?? _settings.DefaultOutputRoot;
+            bool needsSub = FormatHelper.ShouldCreateSmartSubfolder(info);
+            string dest = needsSub ? Path.Combine(baseDir, info.SuggestedFolderName) : baseDir;
+
+            var plan = SpacePlanner.Analyze(info, dest, GetSelectedOverflowDrive());
+            if (plan.Verdict != SpaceVerdict.FitsNormally)
+            {
+                // Tight space — safely route to Extract & Plan so user reviews Space Plan first!
+                SetBusy(false, "Ready");
+                NavExtract.IsChecked = true;
+                await LoadArchiveAsync(info.PrimaryPath);
+                ShowToast("Tight disk space — review Space Planner before extracting.", DialogTone.Warning);
+                return;
+            }
+
+            var opts = new ExtractionOptions
+            {
+                DestinationFolder = dest,
+                DeletePartsWhileExtracting = false,
+                VerifyBeforeDelete = false,
+                Password = pwd,
+                AutoSubfolder = needsSub,
+                ConflictMode = GetSelectedConflictMode()
+            };
+
+            var summary = await ArchiveInspector.ExtractAsync(info, opts, plan, progress, _activeCts.Token);
+            _lastSummary = summary;
+            ShowToast($"Extracted {summary.FilesExtracted:N0} files → {Path.GetFileName(dest)}", DialogTone.Success);
+            if (!IsInVirtualArchive && NavHome.IsChecked == true)
+                await NavigateHomeAsync(_currentBrowsePath, pushHistory: false);
+        }
+        catch (OperationCanceledException)
+        {
+            ShowToast("Smart extraction cancelled", DialogTone.Warning);
+        }
+        catch (Exception ex)
+        {
+            AppendLog($"Smart extract failed: {ex.Message}");
+            ConfirmDialog.Alert(this, "Smart Extract Failed", ex.Message, tone: DialogTone.Danger);
+        }
+        finally
+        {
+            _activeCts?.Dispose();
+            _activeCts = null;
+            SetBusy(false, "Ready");
+        }
+    }
+
+    private void RustyFilesPill_Click(object sender, RoutedEventArgs e)
+    {
+        if (sender is not Button btn) return;
+        var menu = new ContextMenu();
+
+        var openCur = new MenuItem { Header = "Open Current Folder in RustyFiles" };
+        openCur.Click += OpenCurrentFolderInFm_Click;
+        menu.Items.Add(openCur);
+
+        var recents = FileManagerIntegration.ReadRustyFilesRecentFolders(6);
+        if (recents.Count > 0)
+        {
+            menu.Items.Add(new Separator());
+            var hdr = new MenuItem { Header = "RUSTYFILES RECENT FOLDERS", IsEnabled = false };
+            menu.Items.Add(hdr);
+            foreach (string dir in recents)
+            {
+                string label = Path.GetFileName(dir.TrimEnd('\\'));
+                if (string.IsNullOrEmpty(label)) label = dir;
+                var mi = new MenuItem { Header = label, InputGestureText = dir, Tag = dir };
+                mi.Click += async (_, _) => await NavigateHomeAsync(dir);
+                menu.Items.Add(mi);
+            }
+        }
+
+        menu.PlacementTarget = btn;
+        menu.Placement = System.Windows.Controls.Primitives.PlacementMode.Bottom;
+        menu.IsOpen = true;
     }
 
     private async void DriveSidebar_Click(object sender, RoutedEventArgs e)
@@ -744,7 +1155,6 @@ public partial class MainWindow : Window
     {
         if (e.OriginalSource is DependencyObject d)
         {
-            // Don't hijack clicks on breadcrumb buttons
             var cur = d;
             while (cur != null && cur != HomePathBarBorder)
             {
@@ -757,9 +1167,11 @@ public partial class MainWindow : Window
 
     private void EnterPathEditMode()
     {
-        HomePathInput.Text = _currentBrowsePath is "__DETECTED__" or "__RECENT__"
-            ? Environment.GetFolderPath(Environment.SpecialFolder.UserProfile)
-            : _currentBrowsePath;
+        HomePathInput.Text = IsInVirtualArchive
+            ? _virtualArchive!.PrimaryPath
+            : (_currentBrowsePath is "__DETECTED__" or "__RECENT__"
+                ? Environment.GetFolderPath(Environment.SpecialFolder.UserProfile)
+                : _currentBrowsePath);
         HomeBreadcrumbScroll.Visibility = Visibility.Collapsed;
         HomePathInput.Visibility = Visibility.Visible;
         HomePathInput.Focus();
@@ -781,8 +1193,7 @@ public partial class MainWindow : Window
             ExitPathEditMode();
             if (File.Exists(raw))
             {
-                NavExtract.IsChecked = true;
-                await LoadArchiveAsync(raw);
+                await EnterVirtualArchiveAsync(raw);
             }
             else if (Directory.Exists(raw))
             {
@@ -828,18 +1239,69 @@ public partial class MainWindow : Window
 
     private async void HomeArchivesOnly_Changed(object sender, RoutedEventArgs e)
     {
-        if (!IsLoaded) return;
+        if (!IsLoaded || IsInVirtualArchive) return;
         if (_currentBrowsePath is not ("__DETECTED__" or "__RECENT__"))
             await NavigateHomeAsync(_currentBrowsePath, pushHistory: false);
     }
 
     private void HomeRowCheck_Click(object sender, RoutedEventArgs e) => UpdateHomeSelectionSummary();
 
-    private async void HomeRowOpen_Click(object sender, RoutedEventArgs e)
+    private async void HomeRowExplore_Click(object sender, RoutedEventArgs e)
     {
         e.Handled = true;
         if ((sender as FrameworkElement)?.Tag is LocalBrowserItem item)
-            await ActivateBrowserItemAsync(item);
+            await ActivateBrowserItemAsync(item, forceExplore: true);
+    }
+
+    private async void HomeRowQuickLook_Click(object sender, RoutedEventArgs e)
+    {
+        e.Handled = true;
+        if ((sender as FrameworkElement)?.Tag is LocalBrowserItem item)
+            await QuickLookBrowserItemAsync(item);
+    }
+
+    private void HomeRowDropdown_Click(object sender, RoutedEventArgs e)
+    {
+        e.Handled = true;
+        if (sender is not Button btn || btn.Tag is not LocalBrowserItem item) return;
+
+        var menu = new ContextMenu();
+        void AddItem(string header, Action clickAction, string gesture = "")
+        {
+            var mi = new MenuItem { Header = header, InputGestureText = gesture };
+            mi.Click += (_, _) => clickAction();
+            menu.Items.Add(mi);
+        }
+
+        AddItem("Explore Inside Archive", () => _ = EnterVirtualArchiveAsync(item.PrimaryPath), "Enter");
+        AddItem("Extract & Space Planner...", () => { NavExtract.IsChecked = true; _ = LoadArchiveAsync(item.PrimaryPath); });
+        AddItem("Smart Extract Here", () => _ = SmartExtractArchiveInPlaceAsync(item.PrimaryPath));
+        AddItem("Peel & Delete Parts...", () => _ = OpenArchiveInPeelModeAsync(item.PrimaryPath));
+        AddItem("Verify Integrity (CRC32)", () => _ = VerifyArchiveFromHomeAsync(item.PrimaryPath));
+        AddItem("Add to Batch Queue", () => _ = QueueSingleFromHomeAsync(item.PrimaryPath));
+        menu.Items.Add(new Separator());
+        AddItem("Compute Checksums (SHA-256 / MD5)...", () => OpenHashDialogFor(item.PrimaryPath));
+        AddItem($"Show in {FileManagerIntegration.ActiveFileManagerLabel(_settings.PreferredFileManager)}",
+            () => FileManagerIntegration.RevealItem(item.PrimaryPath, _settings.PreferredFileManager));
+        AddItem("Copy Full Path", () => { Clipboard.SetText(item.PrimaryPath); ShowToast("Copied full path"); });
+
+        menu.PlacementTarget = btn;
+        menu.Placement = System.Windows.Controls.Primitives.PlacementMode.Bottom;
+        menu.IsOpen = true;
+    }
+
+    private async Task VerifyArchiveFromHomeAsync(string path)
+    {
+        NavExtract.IsChecked = true;
+        await LoadArchiveAsync(path);
+        if (_currentArchive != null) VerifyOnly_Click(this, new RoutedEventArgs());
+    }
+
+    private async Task QueueSingleFromHomeAsync(string path)
+    {
+        await AddFilesToQueueAsync(new[] { path });
+        NavQueue.IsChecked = true;
+        ShowToast($"Added {Path.GetFileName(path)} to Batch Queue", DialogTone.Success);
     }
 
     private async void HomeBrowserGrid_DoubleClick(object sender, MouseButtonEventArgs e)
@@ -864,6 +1326,11 @@ public partial class MainWindow : Window
             e.Handled = true;
             await ActivateBrowserItemAsync(item);
         }
+        else if (e.Key == Key.Space && HomeBrowserGrid.SelectedItem is LocalBrowserItem qlItem && !qlItem.IsDirectory)
+        {
+            e.Handled = true;
+            await QuickLookBrowserItemAsync(qlItem);
+        }
         else if (e.Key == Key.Back)
         {
             e.Handled = true;
@@ -884,12 +1351,71 @@ public partial class MainWindow : Window
         ShowToast($"Added {paths.Count} archive(s) to Batch Queue", DialogTone.Success);
     }
 
+    private async void HomeCompressSelected_Click(object sender, RoutedEventArgs e)
+    {
+        var paths = _allBrowserItems.Where(i => i.IsSelected && !i.IsArchiveEntry).Select(i => i.PrimaryPath).ToList();
+        foreach (var item in _allBrowserItems) item.IsSelected = false;
+        UpdateHomeSelectionSummary();
+        await RunCreateArchiveWorkflowAsync(paths);
+    }
+
+    private async void HomeExtractSelectedEntries_Click(object sender, RoutedEventArgs e)
+    {
+        if (_isBusy || _virtualArchive == null) return;
+        var checkedItems = _allBrowserItems.Where(i => i.IsSelected && i.IsArchiveEntry).ToList();
+        if (checkedItems.Count == 0 && HomeBrowserGrid.SelectedItem is LocalBrowserItem sel && sel.IsArchiveEntry)
+            checkedItems.Add(sel);
+        if (checkedItems.Count == 0)
+        {
+            ShowToast("Select at least one file or folder inside the archive first.", DialogTone.Warning);
+            return;
+        }
+
+        var relPaths = LocalFileBrowser.CollectSubtreeRelativePaths(_virtualArchive, checkedItems);
+        var dlg = new OpenFolderDialog { Title = "Extract Selected Items To Folder" };
+        if (dlg.ShowDialog(this) != true) return;
+
+        _activeCts = new CancellationTokenSource();
+        SetBusy(true, $"Extracting {relPaths.Count:N0} selected item(s)...");
+        var progress = new Progress<ProgressSnapshot>(ApplyProgress);
+
+        try
+        {
+            var summary = await ArchiveInspector.ExtractSelectedAsync(
+                _virtualArchive, relPaths, dlg.FolderName, _virtualArchivePassword, GetSelectedConflictMode(), progress, _activeCts.Token);
+            _lastSummary = summary;
+            foreach (var item in _allBrowserItems) item.IsSelected = false;
+            UpdateHomeSelectionSummary();
+            ShowToast($"Extracted {summary.FilesExtracted:N0} item(s) → {Path.GetFileName(dlg.FolderName)}", DialogTone.Success);
+        }
+        catch (OperationCanceledException)
+        {
+            ShowToast("Selective extraction cancelled", DialogTone.Warning);
+        }
+        catch (Exception ex)
+        {
+            AppendLog($"ERROR extracting selected: {ex.Message}");
+            ConfirmDialog.Alert(this, "Selective Extraction Failed", ex.Message, tone: DialogTone.Danger);
+        }
+        finally
+        {
+            _activeCts?.Dispose();
+            _activeCts = null;
+            SetBusy(false, "Ready");
+        }
+    }
+
     private async void HomeEmptyAction_Click(object sender, RoutedEventArgs e)
     {
         if (!string.IsNullOrEmpty(HomeFilterBox.Text))
         {
             HomeFilterBox.Text = "";
             ApplyHomeFilter();
+            return;
+        }
+        if (IsInVirtualArchive)
+        {
+            ExitVirtualArchive_Click(sender, e);
             return;
         }
         if (_currentBrowsePath is "__DETECTED__" or "__RECENT__")
@@ -906,16 +1432,76 @@ public partial class MainWindow : Window
         HomeUp_Click(sender, e);
     }
 
+    private void HomeContextMenu_Opened(object sender, RoutedEventArgs e)
+    {
+        var item = HomeBrowserGrid.SelectedItem as LocalBrowserItem;
+        bool inArc = IsInVirtualArchive;
+        bool isDiskArc = !inArc && item is { IsArchive: true };
+        bool isDiskFile = !inArc && item is { IsDirectory: false };
+        bool isArcFile = inArc && item is { IsDirectory: false };
+
+        HomeCtxExplore.Visibility = isDiskArc ? Visibility.Visible : Visibility.Collapsed;
+        HomeCtxPlanner.Visibility = isDiskArc ? Visibility.Visible : Visibility.Collapsed;
+        HomeCtxSmartExtract.Visibility = isDiskArc ? Visibility.Visible : Visibility.Collapsed;
+        HomeCtxPeel.Visibility = isDiskArc ? Visibility.Visible : Visibility.Collapsed;
+        HomeCtxVerify.Visibility = isDiskArc ? Visibility.Visible : Visibility.Collapsed;
+        HomeCtxQueue.Visibility = isDiskArc ? Visibility.Visible : Visibility.Collapsed;
+
+        HomeCtxQuickLook.Visibility = (isDiskFile || isArcFile) ? Visibility.Visible : Visibility.Collapsed;
+        HomeCtxExtractEntry.Visibility = inArc ? Visibility.Visible : Visibility.Collapsed;
+        HomeCtxCompress.Visibility = (!inArc && item != null) ? Visibility.Visible : Visibility.Collapsed;
+        HomeCtxHash.Visibility = isDiskFile ? Visibility.Visible : Visibility.Collapsed;
+        HomeCtxReveal.Visibility = !inArc ? Visibility.Visible : Visibility.Collapsed;
+        HomeCtxReveal.Header = $"Show in {FileManagerIntegration.ActiveFileManagerLabel(_settings.PreferredFileManager)}";
+    }
+
+    private async void HomeCtxExplore_Click(object sender, RoutedEventArgs e)
+    {
+        if (HomeBrowserGrid.SelectedItem is LocalBrowserItem item && item.IsArchive)
+            await EnterVirtualArchiveAsync(item.PrimaryPath);
+    }
+
     private async void HomeCtxOpen_Click(object sender, RoutedEventArgs e)
     {
         if (HomeBrowserGrid.SelectedItem is LocalBrowserItem item)
-            await ActivateBrowserItemAsync(item, openInExplorerTab: false);
+            await ActivateBrowserItemAsync(item, forcePlanner: true);
     }
 
-    private async void HomeCtxInspect_Click(object sender, RoutedEventArgs e)
+    private async void HomeCtxSmartExtract_Click(object sender, RoutedEventArgs e)
     {
         if (HomeBrowserGrid.SelectedItem is LocalBrowserItem item && item.IsArchive)
-            await ActivateBrowserItemAsync(item, openInExplorerTab: true);
+            await SmartExtractArchiveInPlaceAsync(item.PrimaryPath);
+    }
+
+    private async void HomeCtxPeel_Click(object sender, RoutedEventArgs e)
+    {
+        if (HomeBrowserGrid.SelectedItem is LocalBrowserItem item && item.IsArchive)
+            await OpenArchiveInPeelModeAsync(item.PrimaryPath);
+    }
+
+    private async void HomeCtxVerify_Click(object sender, RoutedEventArgs e)
+    {
+        if (HomeBrowserGrid.SelectedItem is LocalBrowserItem item && item.IsArchive)
+            await VerifyArchiveFromHomeAsync(item.PrimaryPath);
+    }
+
+    private async void HomeCtxQuickLook_Click(object sender, RoutedEventArgs e)
+    {
+        if (HomeBrowserGrid.SelectedItem is LocalBrowserItem item)
+            await QuickLookBrowserItemAsync(item);
+    }
+
+    private async void HomeCtxCompress_Click(object sender, RoutedEventArgs e)
+    {
+        var targets = HomeBrowserGrid.SelectedItems.OfType<LocalBrowserItem>()
+            .Where(i => !i.IsArchiveEntry).Select(i => i.PrimaryPath).ToList();
+        if (targets.Count > 0) await RunCreateArchiveWorkflowAsync(targets);
+    }
+
+    private void HomeCtxHash_Click(object sender, RoutedEventArgs e)
+    {
+        if (HomeBrowserGrid.SelectedItem is LocalBrowserItem item && !item.IsDirectory && !item.IsArchiveEntry)
+            OpenHashDialogFor(item.PrimaryPath);
     }
 
     private async void HomeCtxQueue_Click(object sender, RoutedEventArgs e)
@@ -930,21 +1516,189 @@ public partial class MainWindow : Window
 
     private void HomeCtxReveal_Click(object sender, RoutedEventArgs e)
     {
-        if (HomeBrowserGrid.SelectedItem is LocalBrowserItem item)
-        {
-            if (File.Exists(item.PrimaryPath))
-                Process.Start(new ProcessStartInfo("explorer.exe", $"/select,\"{item.PrimaryPath}\"") { UseShellExecute = true });
-            else if (Directory.Exists(item.PrimaryPath))
-                Process.Start(new ProcessStartInfo("explorer.exe", $"\"{item.PrimaryPath}\"") { UseShellExecute = true });
-        }
+        if (HomeBrowserGrid.SelectedItem is LocalBrowserItem item && !item.IsArchiveEntry)
+            FileManagerIntegration.RevealItem(item.PrimaryPath, _settings.PreferredFileManager);
     }
 
     private void HomeCtxCopyPath_Click(object sender, RoutedEventArgs e)
     {
         if (HomeBrowserGrid.SelectedItem is LocalBrowserItem item)
         {
-            Clipboard.SetText(item.PrimaryPath);
-            ShowToast("Copied full path");
+            string copy = item.IsArchiveEntry ? item.VirtualRelativePath : item.PrimaryPath;
+            Clipboard.SetText(copy);
+            ShowToast(item.IsArchiveEntry ? "Copied archive relative path" : "Copied full path");
+        }
+    }
+
+    private async void ExploreCurrentArchive_Click(object sender, RoutedEventArgs e)
+    {
+        if (_currentArchive == null)
+        {
+            ShowToast("Load or pick an archive first.", DialogTone.Warning);
+            return;
+        }
+        NavHome.IsChecked = true;
+        await EnterVirtualArchiveAsync(_currentArchive.PrimaryPath);
+    }
+
+    private void OpenCurrentFolderInFm_Click(object sender, RoutedEventArgs e)
+    {
+        string dir = IsInVirtualArchive
+            ? (Path.GetDirectoryName(_virtualArchive!.PrimaryPath) ?? "")
+            : (_currentBrowsePath is "__DETECTED__" or "__RECENT__"
+                ? Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.UserProfile), "Downloads")
+                : _currentBrowsePath);
+        if (!string.IsNullOrWhiteSpace(dir) && Directory.Exists(dir))
+            FileManagerIntegration.OpenFolder(dir, _settings.PreferredFileManager);
+    }
+
+    // ==================== POWER TOOLS: CREATE ARCHIVE, HASH CALCULATOR, VAULT, RUSTYFILES ====================
+
+    private async void CreateArchive_Click(object sender, RoutedEventArgs e) =>
+        await RunCreateArchiveWorkflowAsync(null);
+
+    private async Task RunCreateArchiveWorkflowAsync(IEnumerable<string>? initialSources)
+    {
+        if (_isBusy) return;
+        string? defaultDir = !IsInVirtualArchive && _currentBrowsePath is not ("__DETECTED__" or "__RECENT__") && Directory.Exists(_currentBrowsePath)
+            ? _currentBrowsePath
+            : _settings.DefaultOutputRoot;
+
+        var dlg = new CreateArchiveDialog(initialSources, defaultDir) { Owner = this };
+        if (dlg.ShowDialog() != true || dlg.ResultOptions == null) return;
+
+        var opts = dlg.ResultOptions;
+        _activeCts = new CancellationTokenSource();
+        SetBusy(true, $"Creating {Path.GetFileName(opts.OutputPath)}...");
+        var progress = new Progress<ProgressSnapshot>(ApplyProgress);
+
+        try
+        {
+            var summary = await ArchiveCreator.CreateAsync(opts, progress, _activeCts.Token);
+            ShowToast($"Created {Path.GetFileName(summary.OutputPath)} ({FormatHelper.FormatBytes(summary.OutputBytes)})", DialogTone.Success);
+            if (NavHome.IsChecked == true && !IsInVirtualArchive)
+                await NavigateHomeAsync(_currentBrowsePath, pushHistory: false);
+        }
+        catch (OperationCanceledException)
+        {
+            AppendLog("Archive creation cancelled.");
+            ShowToast("Archive creation cancelled", DialogTone.Warning);
+        }
+        catch (Exception ex)
+        {
+            AppendLog($"ERROR creating archive: {ex.Message}");
+            ConsoleDrawer.Visibility = Visibility.Visible;
+            ConfirmDialog.Alert(this, "Create Archive Failed", ex.Message, tone: DialogTone.Danger);
+        }
+        finally
+        {
+            _activeCts?.Dispose();
+            _activeCts = null;
+            SetBusy(false, "Ready");
+        }
+    }
+
+    private void OpenHashTool_Click(object sender, RoutedEventArgs e)
+    {
+        string? target = null;
+        if (NavHome.IsChecked == true && !IsInVirtualArchive && HomeBrowserGrid.SelectedItem is LocalBrowserItem item && !item.IsDirectory && File.Exists(item.PrimaryPath))
+            target = item.PrimaryPath;
+        else if (_currentArchive != null && File.Exists(_currentArchive.PrimaryPath))
+            target = _currentArchive.PrimaryPath;
+
+        if (target == null)
+        {
+            var dlg = new OpenFileDialog { Title = "Select File to Compute Checksums", Filter = "All Files|*.*" };
+            if (dlg.ShowDialog(this) != true) return;
+            target = dlg.FileName;
+        }
+        OpenHashDialogFor(target);
+    }
+
+    private void OpenHashDialogFor(string filePath)
+    {
+        if (!File.Exists(filePath)) return;
+        var dlg = new HashDialog(filePath) { Owner = this };
+        dlg.ShowDialog();
+    }
+
+    private void RefreshFileManagerStatus()
+    {
+        string? rf = FileManagerIntegration.FindRustyFilesExe();
+        bool useRf = FileManagerIntegration.ShouldUseRustyFiles(_settings.PreferredFileManager);
+        if (rf != null)
+        {
+            RustyFilesPathBox.Text = rf;
+            RustyStatusPillText.Text = useRf ? "RustyFiles Active" : "RustyFiles Ready";
+            RustyStatusPillText.Foreground = useRf ? (Brush)FindResource("StatusOkBrush") : (Brush)FindResource("TextSecondaryBrush");
+            RustyFilesPillBtn.Visibility = Visibility.Visible;
+        }
+        else
+        {
+            RustyFilesPathBox.Text = "(RustyFiles not detected — using Windows Explorer)";
+            RustyStatusPillText.Text = "Windows Explorer";
+            RustyStatusPillText.Foreground = (Brush)FindResource("TextSecondaryBrush");
+            RustyFilesPillBtn.Visibility = Visibility.Collapsed;
+        }
+        MenuOpenInFm.Header = $"Open Current Folder in {FileManagerIntegration.ActiveFileManagerLabel(_settings.PreferredFileManager)}";
+    }
+
+    private void DoubleClickModeCombo_SelectionChanged(object sender, SelectionChangedEventArgs e)
+    {
+        if (IsLoaded) SaveSettingsNow();
+    }
+
+    private void FileManagerCombo_SelectionChanged(object sender, SelectionChangedEventArgs e)
+    {
+        if (!IsLoaded) return;
+        SaveSettingsNow();
+        RefreshFileManagerStatus();
+    }
+
+    private void BrowseRustyFiles_Click(object sender, RoutedEventArgs e)
+    {
+        var dlg = new OpenFileDialog { Title = "Locate rustyfiles.exe", Filter = "RustyFiles|rustyfiles.exe|Executables|*.exe" };
+        if (dlg.ShowDialog(this) == true)
+        {
+            FileManagerIntegration.CustomRustyFilesPath = dlg.FileName;
+            SaveSettingsNow();
+            RefreshFileManagerStatus();
+            ShowToast("Saved RustyFiles companion path", DialogTone.Success);
+        }
+    }
+
+    private void AutoTryVaultCheck_Changed(object sender, RoutedEventArgs e)
+    {
+        if (IsLoaded) SaveSettingsNow();
+    }
+
+    private void RefreshPasswordVaultUi()
+    {
+        VaultPasswordList.ItemsSource = PasswordStore.Load();
+    }
+
+    private void AddVaultPassword_Click(object sender, RoutedEventArgs e)
+    {
+        string pwd = VaultPwdBox.Password;
+        if (string.IsNullOrEmpty(pwd))
+        {
+            ShowToast("Enter a password to save to the DPAPI vault.", DialogTone.Warning);
+            return;
+        }
+        PasswordStore.AddIfMissing(pwd, VaultLabelBox.Text.Trim());
+        VaultLabelBox.Text = "";
+        VaultPwdBox.Clear();
+        RefreshPasswordVaultUi();
+        ShowToast("Password encrypted & saved to Windows DPAPI vault", DialogTone.Success);
+    }
+
+    private void RemoveVaultPassword_Click(object sender, RoutedEventArgs e)
+    {
+        if ((sender as FrameworkElement)?.Tag is string pwd)
+        {
+            PasswordStore.Remove(pwd);
+            RefreshPasswordVaultUi();
+            ShowToast("Removed password from vault");
         }
     }
 
@@ -1259,13 +2013,77 @@ public partial class MainWindow : Window
         else Dispatcher.InvokeAsync(Update);
     }
 
-    private async Task<string?> PromptPasswordAsync(string archiveName, string? errorHint = null)
+    private async Task<(string? Password, bool SaveToVault)> PromptPasswordWithVaultOptionAsync(string archiveName, string? errorHint = null)
     {
         return await Dispatcher.InvokeAsync(() =>
         {
             var dlg = new PasswordDialog(archiveName, errorHint) { Owner = this };
-            return dlg.ShowDialog() == true ? dlg.EnteredPassword : null;
+            return dlg.ShowDialog() == true ? (dlg.EnteredPassword, dlg.SaveToVault) : (null, false);
         });
+    }
+
+    private async Task<string?> PromptPasswordAsync(string archiveName, string? errorHint = null)
+    {
+        var (pwd, save) = await PromptPasswordWithVaultOptionAsync(archiveName, errorHint);
+        if (!string.IsNullOrEmpty(pwd) && save)
+        {
+            PasswordStore.AddIfMissing(pwd, archiveName);
+            _ = Dispatcher.InvokeAsync(RefreshPasswordVaultUi);
+        }
+        return pwd;
+    }
+
+    private async Task<(ArchiveInfo? Info, string? Password)> InspectWithVaultAsync(string selectedPath, CancellationToken ct)
+    {
+        try
+        {
+            var plain = await ArchiveInspector.InspectAsync(selectedPath, null, ct);
+            return (plain, null);
+        }
+        catch (UnauthorizedAccessException)
+        {
+            // Silently try DPAPI encrypted password vault first when enabled!
+            if (_settings.AutoTryPasswordVault)
+            {
+                foreach (var saved in PasswordStore.Load())
+                {
+                    ct.ThrowIfCancellationRequested();
+                    try
+                    {
+                        var unlocked = await ArchiveInspector.InspectAsync(selectedPath, saved.Password, ct);
+                        ShowToast("Unlocked automatically via Password Vault", DialogTone.Success);
+                        return (unlocked, saved.Password);
+                    }
+                    catch (UnauthorizedAccessException) { }
+                }
+            }
+
+            string? pwdError = null;
+            while (true)
+            {
+                var (entered, save) = await PromptPasswordWithVaultOptionAsync(Path.GetFileName(selectedPath), pwdError);
+                if (string.IsNullOrEmpty(entered))
+                {
+                    AppendLog("Password entry cancelled.");
+                    return (null, null);
+                }
+
+                try
+                {
+                    var unlocked = await ArchiveInspector.InspectAsync(selectedPath, entered, ct);
+                    if (save)
+                    {
+                        PasswordStore.AddIfMissing(entered, Path.GetFileNameWithoutExtension(selectedPath));
+                        RefreshPasswordVaultUi();
+                    }
+                    return (unlocked, entered);
+                }
+                catch (UnauthorizedAccessException)
+                {
+                    pwdError = "Incorrect password — please try again.";
+                }
+            }
+        }
     }
 
     // ==================== ARCHIVE LOADING & SPACE PLANNER ====================
@@ -1282,27 +2100,10 @@ public partial class MainWindow : Window
         {
             _currentPassword = null;
             _userToggledDeleteManually = false;
-            ArchiveInfo? info = null;
-            string? pwdError = null;
 
-            // Inline password retry loop (doesn't kick the user out on typo!)
-            while (info == null)
-            {
-                try
-                {
-                    info = await ArchiveInspector.InspectAsync(selectedPath, _currentPassword, _activeCts.Token);
-                }
-                catch (UnauthorizedAccessException)
-                {
-                    _currentPassword = await PromptPasswordAsync(Path.GetFileName(selectedPath), pwdError);
-                    if (string.IsNullOrEmpty(_currentPassword))
-                    {
-                        AppendLog("Password entry cancelled.");
-                        return;
-                    }
-                    pwdError = "Incorrect password — please try again.";
-                }
-            }
+            var (info, usedPwd) = await InspectWithVaultAsync(selectedPath, _activeCts.Token);
+            if (info == null) return;
+            _currentPassword = usedPwd;
 
             _currentArchive = info;
             foreach (var entry in info.Entries)
@@ -1667,7 +2468,7 @@ public partial class MainWindow : Window
 
             var postAction = GetSelectedPostAction();
             if (postAction == PostCompletionAction.OpenOutputFolder && Directory.Exists(summary.DestinationFolder))
-                Process.Start(new ProcessStartInfo("explorer.exe", $"\"{summary.DestinationFolder}\"") { UseShellExecute = true });
+                FileManagerIntegration.OpenFolder(summary.DestinationFolder, _settings.PreferredFileManager);
             else if (postAction == PostCompletionAction.SleepPc)
                 PowerHelper.SleepPc();
         }
@@ -1740,7 +2541,7 @@ public partial class MainWindow : Window
     {
         string? dir = _lastSummary?.DestinationFolder;
         if (!string.IsNullOrWhiteSpace(dir) && Directory.Exists(dir))
-            Process.Start(new ProcessStartInfo("explorer.exe", $"\"{dir}\"") { UseShellExecute = true });
+            FileManagerIntegration.OpenFolder(dir, _settings.PreferredFileManager);
     }
 
     private async void DismissCompletion_Click(object sender, RoutedEventArgs e)
@@ -1885,6 +2686,15 @@ public partial class MainWindow : Window
     private async void EntriesGrid_DoubleClick(object sender, MouseButtonEventArgs e) => await PreviewSelectedEntryAsync();
     private async void PreviewSelectedRow_Click(object sender, RoutedEventArgs e) => await PreviewSelectedEntryAsync();
 
+    private async void EntriesGrid_KeyDown(object sender, KeyEventArgs e)
+    {
+        if (e.Key == Key.Space)
+        {
+            e.Handled = true;
+            await PreviewSelectedEntryAsync();
+        }
+    }
+
     private async Task PreviewSelectedEntryAsync()
     {
         if (_isBusy || _currentArchive == null || EntriesGrid.SelectedItem is not ArchiveEntry entry || entry.IsDirectory)
@@ -1903,12 +2713,12 @@ public partial class MainWindow : Window
         }
 
         _activeCts = new CancellationTokenSource();
-        SetBusy(true, $"Preparing quick preview of {Path.GetFileName(entry.RelativePath)}...");
+        SetBusy(true, $"Preparing Quick Look of {Path.GetFileName(entry.RelativePath)}...");
         try
         {
             string tempFile = await ArchiveInspector.ExtractSingleForPreviewAsync(_currentArchive, entry.RelativePath, _currentPassword, _activeCts.Token);
-            Process.Start(new ProcessStartInfo(tempFile) { UseShellExecute = true });
-            ShowToast($"Opened preview: {Path.GetFileName(entry.RelativePath)}");
+            var dlg = new QuickLookDialog(tempFile, Path.GetFileName(entry.RelativePath)) { Owner = this };
+            dlg.ShowDialog();
         }
         catch (Exception ex)
         {
@@ -2342,14 +3152,14 @@ public partial class MainWindow : Window
     {
         string dir = Path.GetDirectoryName(ContextMenuManager.GetCurrentExePath()) ?? AppContext.BaseDirectory;
         if (Directory.Exists(dir))
-            Process.Start(new ProcessStartInfo("explorer.exe", $"\"{dir}\"") { UseShellExecute = true });
+            FileManagerIntegration.OpenFolder(dir, _settings.PreferredFileManager);
     }
 
     private void OpenDestFolder_Click(object sender, RoutedEventArgs e)
     {
         string dir = !string.IsNullOrWhiteSpace(DestPathBox.Text) ? DestPathBox.Text.Trim() : (_lastSummary?.DestinationFolder ?? "");
         if (!string.IsNullOrWhiteSpace(dir) && Directory.Exists(dir))
-            Process.Start(new ProcessStartInfo("explorer.exe", $"\"{dir}\"") { UseShellExecute = true });
+            FileManagerIntegration.OpenFolder(dir, _settings.PreferredFileManager);
     }
 
     private void ClearLog_Click(object sender, RoutedEventArgs e)

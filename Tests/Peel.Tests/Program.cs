@@ -78,6 +78,9 @@ internal static class Program
             await RunTest("10. Batch Queue Runner (mixed RAR + ZIP + skipped encrypted item resilience)", () => TestBatchQueueAsync(tempRoot));
             await RunTest("11. Explorer Context Menu (Install, ISO safe-verb check, Uninstall)", TestContextMenu);
             await RunTest("12. LocalFileBrowser (O(N) multi-part folding, gap warnings, archivesOnly, breadcrumbs)", () => TestLocalFileBrowserAsync(tempRoot));
+            await RunTest("13. Virtual Archive Folder Browsing (synthesized dirs, breadcrumbs, subtree select)", TestVirtualArchiveBrowsing);
+            await RunTest("14. HashCalculator (CRC32/MD5/SHA-1/256/512) & DPAPI PasswordStore encryption", () => TestHashAndVaultAsync(tempRoot));
+            await RunTest("15. ArchiveCreator (built-in ZIP + 7-Zip AES-256 encrypted split volumes)", () => TestArchiveCreatorAsync(tempRoot));
         }
         finally
         {
@@ -542,6 +545,114 @@ internal static class Program
 
         var crumbs = LocalFileBrowser.BuildBreadcrumbs(dir);
         Assert(crumbs.Count >= 3 && crumbs[^1].IsLast && crumbs[^1].Label == "browser_test", "Breadcrumbs mismatch");
+    }
+
+    private static void TestVirtualArchiveBrowsing()
+    {
+        var arc = new ArchiveInfo
+        {
+            PrimaryPath = @"C:\Temp\Demo.rar",
+            FormatLabel = "RAR",
+            Entries = new List<ArchiveEntry>
+            {
+                new() { RelativePath = "README.txt", UncompressedSize = 120 },
+                new() { RelativePath = @"src\core\engine.cs", UncompressedSize = 2048 },
+                new() { RelativePath = @"src\core\math.cs", UncompressedSize = 1024 },
+                new() { RelativePath = @"src\ui\app.xaml", UncompressedSize = 512 }
+            }
+        };
+
+        // Root level should synthesize "src" folder (3 items, 3584 bytes) + "README.txt"
+        var rootItems = LocalFileBrowser.ListVirtualArchiveFolder(arc, "");
+        Assert(rootItems.Count == 2, $"Expected 2 root virtual items, got {rootItems.Count}");
+        var srcDir = rootItems.First(i => i.DisplayName == "src");
+        Assert(srcDir.IsDirectory && srcDir.IsArchiveEntry && srcDir.ChildItemCount == 3 && srcDir.TotalSizeBytes == 3584, "Virtual folder stats mismatch");
+
+        // Drill into src\core
+        var coreItems = LocalFileBrowser.ListVirtualArchiveFolder(arc, @"src\core");
+        Assert(coreItems.Count == 2 && coreItems.All(i => !i.IsDirectory), "Nested virtual folder mismatch");
+
+        // Subtree collection on virtual folder "src" returns all 3 descendant files
+        var subtree = LocalFileBrowser.CollectSubtreeRelativePaths(arc, new[] { srcDir });
+        Assert(subtree.Count == 3, $"Expected 3 subtree entries, got {subtree.Count}");
+
+        // Seamless disk + archive breadcrumbs
+        var crumbs = LocalFileBrowser.BuildVirtualArchiveBreadcrumbs(arc.PrimaryPath, @"src\core");
+        Assert(crumbs.Any(c => c.IsArchiveRoot && c.Label == "Demo.rar"), "Missing archive root breadcrumb");
+        Assert(crumbs[^1].IsLast && crumbs[^1].Label == "core" && crumbs[^1].VirtualSubPath == @"src\core", "Leaf virtual breadcrumb mismatch");
+    }
+
+    private static async Task TestHashAndVaultAsync(string tempRoot)
+    {
+        // 1. Single-pass multi-hash verification against known SHA-256 of "hello peel"
+        string f = Path.Combine(tempRoot, "hash_sample.txt");
+        byte[] payload = System.Text.Encoding.UTF8.GetBytes("hello peel");
+        await File.WriteAllBytesAsync(f, payload);
+
+        var res = await HashCalculator.ComputeAllAsync(f, null, CancellationToken.None);
+        string expectedSha256 = Convert.ToHexString(SHA256.HashData(payload)).ToLowerInvariant();
+        string expectedMd5 = Convert.ToHexString(MD5.HashData(payload)).ToLowerInvariant();
+        Assert(res.Sha256 == expectedSha256, $"SHA-256 mismatch: {res.Sha256} vs {expectedSha256}");
+        Assert(res.Md5 == expectedMd5, "MD5 mismatch");
+        Assert(res.Crc32.Length == 8 && res.Sha1.Length == 40 && res.Sha512.Length == 128, "Hash lengths invalid");
+        Assert(res.FindMatchingAlgorithm(expectedSha256.ToUpperInvariant()) == "SHA-256", "Compare matcher failed");
+        Assert(res.FindMatchingAlgorithm("deadbeef") == null, "Compare matcher false positive");
+
+        // 2. DPAPI PasswordStore round-trip (must NOT store plaintext on disk!)
+        string vaultPath = Path.Combine(tempRoot, "test_vault.bin");
+        Assert(PasswordStore.AddIfMissing("UltraSecret!99", "Work", vaultPath), "Vault AddIfMissing failed");
+        Assert(!PasswordStore.AddIfMissing("UltraSecret!99", "Dup", vaultPath), "Vault allowed duplicate");
+        byte[] rawDisk = await File.ReadAllBytesAsync(vaultPath);
+        Assert(!System.Text.Encoding.UTF8.GetString(rawDisk).Contains("UltraSecret!99"), "Vault stored plaintext password on disk!");
+        var loaded = PasswordStore.Load(vaultPath);
+        Assert(loaded.Count == 1 && loaded[0].Password == "UltraSecret!99" && loaded[0].Label == "Work", "Vault round-trip mismatch");
+        PasswordStore.Remove("UltraSecret!99", vaultPath);
+        Assert(PasswordStore.Load(vaultPath).Count == 0, "Vault remove failed");
+    }
+
+    private static async Task TestArchiveCreatorAsync(string tempRoot)
+    {
+        string srcDir = Path.Combine(tempRoot, "pack_src");
+        Directory.CreateDirectory(Path.Combine(srcDir, "sub"));
+        await File.WriteAllTextAsync(Path.Combine(srcDir, "a.txt"), "Peel created ZIP!");
+        await File.WriteAllBytesAsync(Path.Combine(srcDir, "sub", "bin.dat"), RandomNumberGenerator.GetBytes(200_000));
+
+        // 1. Built-in native ZIP creation (even with 7-Zip disabled!)
+        string zipOut = Path.Combine(tempRoot, "created_native.zip");
+        SevenZipEngine.ForceDisableSevenZipForTest = true;
+        try
+        {
+            var sumZip = await ArchiveCreator.CreateAsync(new ArchiveCreateOptions
+            {
+                SourcePaths = new() { srcDir },
+                OutputPath = zipOut,
+                Format = ArchiveOutputFormat.Zip,
+                Level = CompressionPreset.Fast
+            }, null, CancellationToken.None);
+            Assert(File.Exists(zipOut) && sumZip.FilesPacked == 2, "Native ZIP creation failed");
+            var inspected = await ArchiveInspector.InspectAsync(zipOut, null, CancellationToken.None);
+            Assert(inspected.FileCount == 2, $"Created ZIP expected 2 files, got {inspected.FileCount}");
+        }
+        finally
+        {
+            SevenZipEngine.ForceDisableSevenZipForTest = false;
+        }
+
+        // 2. 7-Zip AES-256 encrypted + split volume creation (.7z.001..00N)
+        string szOut = Path.Combine(tempRoot, "created_split.7z");
+        var sum7z = await ArchiveCreator.CreateAsync(new ArchiveCreateOptions
+        {
+            SourcePaths = new() { srcDir },
+            OutputPath = szOut,
+            Format = ArchiveOutputFormat.SevenZip,
+            Level = CompressionPreset.Store,
+            Password = "CreatePass42",
+            EncryptHeaders = true,
+            SplitVolumeSize = "120k"
+        }, null, CancellationToken.None);
+        Assert(sum7z.VolumeCount >= 2 && File.Exists(szOut + ".001"), $"Expected split 7z parts, got count={sum7z.VolumeCount}");
+        var info7z = await ArchiveInspector.InspectAsync(szOut + ".001", "CreatePass42", CancellationToken.None);
+        Assert(info7z.IsEncrypted && info7z.FileCount == 2 && info7z.Volumes.Count >= 2, "Created split 7z inspect mismatch");
     }
 
     private static void Run7z(string exe, string args)

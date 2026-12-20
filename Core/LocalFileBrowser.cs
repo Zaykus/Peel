@@ -36,6 +36,9 @@ public sealed class BreadcrumbSegment
     public string Label { get; init; } = "";
     public string FullPath { get; init; } = "";
     public bool IsLast { get; init; }
+    public bool IsArchiveRoot { get; init; }
+    public bool IsInsideArchive { get; init; }
+    public string VirtualSubPath { get; init; } = "";
 }
 
 public sealed class LocalBrowserItem : INotifyPropertyChanged
@@ -47,8 +50,11 @@ public sealed class LocalBrowserItem : INotifyPropertyChanged
     public string LocationHint { get; init; } = "";
     public bool IsDirectory { get; init; }
     public bool IsArchive { get; init; }
+    public bool IsArchiveEntry { get; init; }
+    public string VirtualRelativePath { get; init; } = "";
     public string FormatBadge { get; init; } = "";
     public int PartCount { get; init; } = 1;
+    public int ChildItemCount { get; init; }
     public string? SequenceWarning { get; init; }
     public long TotalSizeBytes { get; init; }
     public DateTime ModifiedUtc { get; init; }
@@ -66,15 +72,23 @@ public sealed class LocalBrowserItem : INotifyPropertyChanged
         }
     }
 
-    public bool HasPartBadge => PartCount > 1 || !string.IsNullOrEmpty(SequenceWarning);
+    public bool HasPartBadge => PartCount > 1 || !string.IsNullOrEmpty(SequenceWarning) || (IsArchiveEntry && IsDirectory && ChildItemCount > 0);
     public bool HasGapWarning => !string.IsNullOrEmpty(SequenceWarning);
     public bool HasLocationHint => !string.IsNullOrEmpty(LocationHint);
-    public bool CanSelect => IsArchive;
-    public string PartBadgeText => !string.IsNullOrEmpty(SequenceWarning)
-        ? $"{PartCount} parts · gap"
-        : (PartCount > 1 ? $"{PartCount} parts" : "");
+    public bool CanSelect => true;
+    public bool IsPlainFile => !IsDirectory && !IsArchive;
+    public string PartBadgeText
+    {
+        get
+        {
+            if (!string.IsNullOrEmpty(SequenceWarning)) return $"{PartCount} parts · gap";
+            if (PartCount > 1) return $"{PartCount} parts";
+            if (IsArchiveEntry && IsDirectory && ChildItemCount > 0) return $"{ChildItemCount:N0} items";
+            return "";
+        }
+    }
 
-    public string SizeDisplay => IsDirectory ? "—" : FormatHelper.FormatBytes(TotalSizeBytes);
+    public string SizeDisplay => (IsDirectory && TotalSizeBytes == 0) ? "—" : FormatHelper.FormatBytes(TotalSizeBytes);
 
     public string ModifiedDisplay
     {
@@ -236,6 +250,176 @@ public static partial class LocalFileBrowser
             return detected.OrderByDescending(i => i.ModifiedUtc).ToList();
         }, ct);
     }
+
+    /// <summary>
+    /// Builds seamless explorer breadcrumbs that continue right into an archive's virtual folders:
+    /// e.g. C: › Temp › PeelDemo › Archive.rar › Examples › C#
+    /// </summary>
+    public static List<BreadcrumbSegment> BuildVirtualArchiveBreadcrumbs(string archivePrimaryPath, string virtualSubPath)
+    {
+        string parentDir = Path.GetDirectoryName(archivePrimaryPath) ?? "";
+        var crumbs = new List<BreadcrumbSegment>();
+        if (!string.IsNullOrEmpty(parentDir))
+        {
+            foreach (var c in BuildBreadcrumbs(parentDir))
+            {
+                crumbs.Add(new BreadcrumbSegment
+                {
+                    Label = c.Label,
+                    FullPath = c.FullPath,
+                    IsLast = false,
+                    IsInsideArchive = false
+                });
+            }
+        }
+
+        string normSub = NormalizeVirtualPath(virtualSubPath);
+        string[] subParts = string.IsNullOrEmpty(normSub)
+            ? Array.Empty<string>()
+            : normSub.Split('\\', StringSplitOptions.RemoveEmptyEntries);
+
+        crumbs.Add(new BreadcrumbSegment
+        {
+            Label = Path.GetFileName(archivePrimaryPath),
+            FullPath = archivePrimaryPath,
+            IsArchiveRoot = true,
+            IsInsideArchive = true,
+            VirtualSubPath = "",
+            IsLast = subParts.Length == 0
+        });
+
+        string acc = "";
+        for (int i = 0; i < subParts.Length; i++)
+        {
+            acc = string.IsNullOrEmpty(acc) ? subParts[i] : $"{acc}\\{subParts[i]}";
+            crumbs.Add(new BreadcrumbSegment
+            {
+                Label = subParts[i],
+                FullPath = archivePrimaryPath,
+                IsInsideArchive = true,
+                VirtualSubPath = acc,
+                IsLast = i == subParts.Length - 1
+            });
+        }
+
+        return crumbs;
+    }
+
+    /// <summary>
+    /// Lists immediate virtual folders and files inside an inspected archive at the given virtual subpath.
+    /// Synthesizes folder nodes automatically even if the archive format omitted explicit directory entries.
+    /// </summary>
+    public static List<LocalBrowserItem> ListVirtualArchiveFolder(ArchiveInfo archive, string virtualSubPath)
+    {
+        string prefix = NormalizeVirtualPath(virtualSubPath);
+        string prefixSlash = string.IsNullOrEmpty(prefix) ? "" : prefix + "\\";
+
+        var folderStats = new Dictionary<string, (int Count, long Bytes, DateTime LatestUtc)>(StringComparer.OrdinalIgnoreCase);
+        var directFiles = new List<LocalBrowserItem>();
+
+        foreach (var entry in archive.Entries)
+        {
+            string norm = NormalizeVirtualPath(entry.RelativePath);
+            if (string.IsNullOrEmpty(norm)) continue;
+
+            if (!string.IsNullOrEmpty(prefixSlash))
+            {
+                if (!norm.StartsWith(prefixSlash, StringComparison.OrdinalIgnoreCase)) continue;
+                norm = norm[prefixSlash.Length..];
+                if (string.IsNullOrEmpty(norm)) continue;
+            }
+
+            int slash = norm.IndexOf('\\');
+            if (slash >= 0)
+            {
+                string childDir = norm[..slash];
+                if (!folderStats.TryGetValue(childDir, out var cur))
+                    cur = (0, 0, DateTime.MinValue);
+
+                int addCount = entry.IsDirectory ? 0 : 1;
+                long addBytes = entry.IsDirectory ? 0 : entry.UncompressedSize;
+                DateTime latest = entry.ModifiedUtc.HasValue && entry.ModifiedUtc.Value > cur.LatestUtc
+                    ? entry.ModifiedUtc.Value
+                    : cur.LatestUtc;
+                folderStats[childDir] = (cur.Count + addCount, cur.Bytes + addBytes, latest);
+            }
+            else if (entry.IsDirectory)
+            {
+                if (!folderStats.ContainsKey(norm))
+                    folderStats[norm] = (0, 0, entry.ModifiedUtc ?? DateTime.MinValue);
+            }
+            else
+            {
+                string fullRel = string.IsNullOrEmpty(prefix) ? norm : $"{prefix}\\{norm}";
+                directFiles.Add(new LocalBrowserItem
+                {
+                    PrimaryPath = archive.PrimaryPath,
+                    DisplayName = norm,
+                    IsDirectory = false,
+                    IsArchive = false,
+                    IsArchiveEntry = true,
+                    VirtualRelativePath = fullRel,
+                    FormatBadge = entry.TypeDisplay,
+                    TotalSizeBytes = entry.UncompressedSize,
+                    ModifiedUtc = entry.ModifiedUtc ?? DateTime.MinValue
+                });
+            }
+        }
+
+        var results = new List<LocalBrowserItem>(folderStats.Count + directFiles.Count);
+        foreach (var kv in folderStats.OrderBy(k => k.Key, StringComparer.OrdinalIgnoreCase))
+        {
+            string fullRel = string.IsNullOrEmpty(prefix) ? kv.Key : $"{prefix}\\{kv.Key}";
+            results.Add(new LocalBrowserItem
+            {
+                PrimaryPath = archive.PrimaryPath,
+                DisplayName = kv.Key,
+                IsDirectory = true,
+                IsArchive = false,
+                IsArchiveEntry = true,
+                VirtualRelativePath = fullRel,
+                FormatBadge = "FOLDER",
+                ChildItemCount = kv.Value.Count,
+                TotalSizeBytes = kv.Value.Bytes,
+                ModifiedUtc = kv.Value.LatestUtc
+            });
+        }
+
+        directFiles.Sort((a, b) => string.Compare(a.DisplayName, b.DisplayName, StringComparison.OrdinalIgnoreCase));
+        results.AddRange(directFiles);
+        return results;
+    }
+
+    public static List<string> CollectSubtreeRelativePaths(ArchiveInfo archive, IEnumerable<LocalBrowserItem> selectedItems)
+    {
+        var output = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        foreach (var item in selectedItems)
+        {
+            if (!item.IsArchiveEntry || string.IsNullOrEmpty(item.VirtualRelativePath)) continue;
+            string target = NormalizeVirtualPath(item.VirtualRelativePath);
+            if (!item.IsDirectory)
+            {
+                output.Add(target);
+            }
+            else
+            {
+                string prefix = target + "\\";
+                foreach (var entry in archive.Entries)
+                {
+                    string norm = NormalizeVirtualPath(entry.RelativePath);
+                    if (norm.Equals(target, StringComparison.OrdinalIgnoreCase)
+                        || norm.StartsWith(prefix, StringComparison.OrdinalIgnoreCase))
+                    {
+                        output.Add(entry.RelativePath);
+                    }
+                }
+            }
+        }
+        return output.ToList();
+    }
+
+    public static string NormalizeVirtualPath(string? p) =>
+        string.IsNullOrWhiteSpace(p) ? "" : p.Replace('/', '\\').Trim('\\');
 
     public static List<LocalBrowserItem> BuildRecentBrowserItems(IEnumerable<RecentArchiveItem> recents)
     {

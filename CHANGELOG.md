@@ -2,6 +2,20 @@
 
 All notable changes to **Peel** are documented in this file.
 
+## [v2.2.0] - 2026-12-20
+
+### Highlights
+- **Explore Archives Like Folders (Double-Click + Row Dropdown):** Double-clicking any archive (or clicking **Explore**) now opens directly *inside* the archive as a virtual folder inside **Browse PC**, complete with seamless disk-to-archive breadcrumbs (`C: › Downloads › Archive.rar › Subfolder`), synthesized folder sizes/counts, a contextual Archive Action Ribbon (*Extract & Plan*, *Smart Extract Here*, *Peel & Delete*, *Verify*, *Exit Archive*), and selective folder/file extraction.
+- **Organized Row Action Dropdown (`[Explore | ▾]`):** Every archive row in **Browse PC** now includes a compact split dropdown menu with *Explore Inside Archive*, *Extract & Space Planner*, *Smart Extract Here*, *Peel & Delete Parts*, *Verify Integrity*, *Add to Batch Queue*, *Compute Checksums*, and *Show in RustyFiles / Explorer*.
+- **Create Archive Tool (`Ctrl+N`):** Pack files and folders into `.zip` (built-in engine, zero dependencies), `.7z` (LZMA2 + AES-256 + encrypted filenames), `.tar.gz`, or `.tar` with compression levels, multi-volume splitting (`100m`, `700m`, `2g`, `4g` FAT32-safe), optional password encryption, and *Compress with Peel...* Explorer folder integration.
+- **Built-In Quick Look Preview (`Space`):** Press `Space` on any file on disk or *inside* an archive to instantly inspect text/code/NFO/logs/JSON/XML (`JetBrains Mono`) and images (PNG/JPG/BMP/GIF/WEBP) inside an AMOLED previewer — with optional handoff to RustyFiles' `DirectLook`.
+- **Single-Pass Checksum Calculator (`Ctrl+H`):** Computes **CRC32, MD5, SHA-1, SHA-256, and SHA-512** simultaneously in one sequential disk pass, with 1-click copy and an instant **Compare Expected Hash** verifier (`MATCH` / `MISMATCH`).
+- **Windows DPAPI Encrypted Password Vault:** Securely saves frequently used archive passwords encrypted to your Windows user account (`CryptProtectData`), with silent auto-unlock before prompting and a vault manager in *Tools & Settings*.
+- **Companion RustyFiles Integration (MIT Open Source):** Auto-detects [RustyFiles](https://github.com/gelenmedya/rustyfiles) (MIT License) when installed, offering a configurable Preferred File Manager (*Auto / RustyFiles / Windows Explorer*), a quick **RustyFiles ▾** dropdown pill in **Browse PC** to open the current folder or jump to recent RustyFiles folders, and `DirectLook` preview handoff.
+
+### Verification
+- Expanded the automated reliability suite to **15 tests** (adding virtual archive folder browsing & subtree selection, single-pass multi-hash verification, DPAPI vault encryption-at-rest check, and native ZIP + encrypted split 7z archive creation).
+
 ## [v2.1.0] - 2026-12-20
 
 ### Highlights

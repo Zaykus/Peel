@@ -43,19 +43,24 @@ All builds bundle RARLAB's EV-signed `UnRAR64.dll` and a native `.zip` engine (7
 
 ![Peel Space Planner Workspace](docs/screenshots/workspace.png)
 
-### 3. Ready-to-Pick Built-In File Browser (Zero Dialog Friction)
+### 3. Ready-to-Pick File Browser & Virtual Archive Exploration
 - Launches directly into **Browse PC** with archives auto-detected across `Downloads\Compressed`, `Downloads`, `Desktop`, and `Documents`, plus 1-click Quick Access pills and clickable sidebar drives (`C:\`, `D:\`).
 - Folds multi-part sets (`.part1..N.rar`, `.r00`–`.z99`, `.7z.001`, `.z01`) into a single row with combined size, part count, and missing-part gap warnings.
-- Clickable breadcrumbs (`Ctrl+L` editable path bar), instant folder filter (`/`), `Archives only` toggle, 1-click **Open**, and checkbox multi-select directly into **Batch Queue**.
+- **Explore Archives Like Folders:** Double-click any archive (or click **Explore**) to browse directly inside it with seamless breadcrumbs (`C: › Downloads › Archive.rar › Subfolder`), contextual actions (*Smart Extract Here*, *Peel & Delete*, *Extract & Plan*, *Verify*), and a split `[Explore | ▾]` dropdown menu.
+- Clickable breadcrumbs (`Ctrl+L` editable path bar), instant folder filter (`/`), `Archives only` toggle, and checkbox multi-select into **Batch Queue**, **Compress**, or **Extract Selected**.
 
-### 4. Built for Everyday Unpacking
-- **Archive Explorer:** Two-tone folder/filename paths, debounced search, master select-all, tabular right-aligned sizes & CRCs, selective extraction, and double-click **Quick Preview**.
-- **Live Mission Control:** 4-stage pipeline stepper, throughput/ETA/space-reclaimed readouts, per-volume live cards, Windows Taskbar progress overlay, sleep prevention, post-completion actions (*Open Output Folder* / *Sleep PC*), and persistent **Stop**.
-- **Windows Explorer Right-Click Menu (HKCU, No Admin):** One-click install/remove in *Tools & Settings* with *Open in Peel*, *Smart Extract Here*, *Peel & Delete Parts*, *Verify Integrity*, and *Browse*. Single-instance IPC merges Explorer multi-select into one window.
-- **Crisp Dark Interface:** High-contrast pure-black UI with bundled static **Inter** + **JetBrains Mono** fonts for sharp rendering on Windows 10 and Windows 11.
+### 4. Complete Everyday Archive Toolbox
+- **Create Archives (`Ctrl+N`):** Pack files/folders into `.zip` (built-in engine), `.7z` (LZMA2 + AES-256 + header encryption), `.tar.gz`, or `.tar` with split volumes (`100m` / `700m` / `2g` / `4g` FAT32) and folder right-click *Compress with Peel...*.
+- **Instant Quick Look (`Space`):** Preview text/code/NFO/logs/JSON and images directly on disk or *inside* archives without extracting first.
+- **Checksum Calculator (`Ctrl+H`):** Single-pass **CRC32, MD5, SHA-1, SHA-256, and SHA-512** with live paste-to-verify (`MATCH` / `MISMATCH`).
+- **Encrypted Password Vault (Windows DPAPI):** Stores frequently used passwords encrypted to your Windows account and auto-unlocks encrypted archives silently.
+- **Companion RustyFiles Integration:** Auto-detects the open-source [RustyFiles](https://github.com/gelenmedya/rustyfiles) file manager (MIT License) for opening output folders, jumping to recent RustyFiles directories, and `DirectLook` previews — with seamless fallback to Windows Explorer.
+- **Archive Explorer & Live Mission Control:** Two-tone folder/filename paths, debounced search, master select-all, 4-stage pipeline stepper, Windows Taskbar progress overlay, sleep prevention, post-completion actions, and HKCU right-click menu (no admin required).
 
 <details>
-<summary>Archive Explorer Screenshot</summary>
+<summary>More Screenshots (Virtual Archive Browsing & Archive Explorer)</summary>
+
+![Explore Inside Archive](docs/screenshots/archive-folder.png)
 
 ![Archive Explorer](docs/screenshots/explorer.png)
 
@@ -68,7 +73,7 @@ All builds bundle RARLAB's EV-signed `UnRAR64.dll` and a native `.zip` engine (7
 Requires **.NET 8 SDK** (or newer) on Windows x64:
 
 ```powershell
-# Run the 12-test automated reliability & safety suite
+# Run the 15-test automated reliability & safety suite
 dotnet run --project Tests\Peel.Tests\Peel.Tests.csproj -c Release
 
 # Build slim portable .exe (uses installed .NET 8 Desktop Runtime)
@@ -83,11 +88,12 @@ iscc installer\Peel.iss
 
 ## Releases & CI
 
-- **CI (`ci.yml`):** Automatically compiles and runs all 12 automated tests on every push and pull request to `main`.
-- **Auto-Release (`release.yml`):** Pushing any version tag (`git tag v2.1.0 && git push origin v2.1.0`) or triggering manually runs the full test suite, builds the **Inno Setup Windows Installer** plus slim & standalone portable `.exe` binaries, generates `SHA256SUMS.txt`, extracts the matching section from [CHANGELOG.md](CHANGELOG.md), and publishes the GitHub Release.
+- **CI (`ci.yml`):** Automatically compiles and runs all 15 automated tests on every push and pull request to `main`.
+- **Auto-Release (`release.yml`):** Pushing any version tag (`git tag v2.2.0 && git push origin v2.2.0`) or triggering manually runs the full test suite, builds the **Inno Setup Windows Installer** plus slim & standalone portable `.exe` binaries, generates `SHA256SUMS.txt`, extracts the matching section from [CHANGELOG.md](CHANGELOG.md), and publishes the GitHub Release.
 
 ## License & Third-Party Notices
 
 - **Peel** is licensed under the [MIT License](LICENSE).
 - Bundles RARLAB's freeware `UnRAR64.dll` (copyright Alexander L. Roshal) — see [Assets/UNRAR_LICENSE.txt](Assets/UNRAR_LICENSE.txt).
 - Bundles **Inter** and **JetBrains Mono** fonts under the SIL Open Font License 1.1 — see [Assets/Fonts/OFL_LICENSE.txt](Assets/Fonts/OFL_LICENSE.txt).
+- Optional companion integration with [RustyFiles](https://github.com/gelenmedya/rustyfiles) (MIT License, copyright Özer Güzel).

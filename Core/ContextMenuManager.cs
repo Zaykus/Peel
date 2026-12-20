@@ -81,8 +81,11 @@ public static class ContextMenuManager
                 CreateSubCommand(basePath, "03_StreamDelete", "Peel && Delete Parts...", $"\"{exe}\" --stream-delete \"%1\"", exe);
 
             CreateSubCommand(basePath, "04_Verify", "Verify Integrity (CRC)", $"\"{exe}\" --verify \"%1\"", exe);
-            CreateSubCommand(basePath, "05_Browse", "Browse Archive Files", $"\"{exe}\" --browse \"%1\"", exe);
+            CreateSubCommand(basePath, "05_Browse", "Explore Archive Contents", $"\"{exe}\" --browse \"%1\"", exe);
         }
+
+        // Also register "Compress with Peel..." on folders (works in Windows Explorer & RustyFiles!)
+        RegisterCompressVerb(@"Software\Classes\Directory\shell\PeelCompress", exe);
 
         NotifyShellChanged();
     }
@@ -94,7 +97,22 @@ public static class ContextMenuManager
             string basePath = $@"Software\Classes\SystemFileAssociations\{ext}\shell\{MenuKeyName}";
             try { Registry.CurrentUser.DeleteSubKeyTree(basePath, throwOnMissingSubKey: false); } catch { }
         }
+        try { Registry.CurrentUser.DeleteSubKeyTree(@"Software\Classes\Directory\shell\PeelCompress", throwOnMissingSubKey: false); } catch { }
         if (notifyShell) NotifyShellChanged();
+    }
+
+    private static void RegisterCompressVerb(string regPath, string exe)
+    {
+        try
+        {
+            using var k = Registry.CurrentUser.CreateSubKey(regPath);
+            if (k == null) return;
+            k.SetValue(null, "Compress with Peel...");
+            k.SetValue("Icon", $"\"{exe}\",0");
+            using var cmd = k.CreateSubKey("command");
+            cmd?.SetValue(null, $"\"{exe}\" --compress \"%1\"");
+        }
+        catch { }
     }
 
     private static void NotifyShellChanged()

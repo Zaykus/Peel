@@ -8,6 +8,10 @@ public sealed class AppSettings
     private static readonly JsonSerializerOptions JsonOpts = new() { WriteIndented = true };
 
     public string? CustomSevenZipPath { get; set; }
+    public string? CustomRustyFilesPath { get; set; }
+    public PreferredFileManager PreferredFileManager { get; set; } = PreferredFileManager.Auto;
+    public ArchiveDoubleClickAction ArchiveDoubleClickAction { get; set; } = ArchiveDoubleClickAction.ExploreInside;
+    public bool AutoTryPasswordVault { get; set; } = true;
     public string DefaultOutputRoot { get; set; } = GetSensibleDefaultOutputRoot();
     public string? PreferredOverflowDrive { get; set; }
     public bool CreateSubfolder { get; set; } = true;

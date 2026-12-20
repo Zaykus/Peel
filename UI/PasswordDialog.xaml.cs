@@ -7,6 +7,7 @@ public partial class PasswordDialog : Window
 {
     private bool _revealed;
     public string EnteredPassword { get; private set; } = "";
+    public bool SaveToVault => SaveVaultCheck.IsChecked == true;
 
     public PasswordDialog(string archiveName, string? errorHint = null)
     {

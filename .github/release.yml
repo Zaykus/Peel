@@ -1,0 +1,26 @@
+changelog:
+  exclude:
+    labels:
+      - ignore-for-release
+    authors:
+      - dependabot
+  categories:
+    - title: "New Features"
+      labels:
+        - enhancement
+        - feature
+    - title: "Reliability & Bug Fixes"
+      labels:
+        - bug
+        - reliability
+        - security
+    - title: "UI & UX Improvements"
+      labels:
+        - ui
+        - ux
+    - title: "Performance"
+      labels:
+        - performance
+    - title: "Other Changes"
+      labels:
+        - "*"

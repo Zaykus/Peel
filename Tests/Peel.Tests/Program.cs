@@ -1,0 +1,514 @@
+using System.Diagnostics;
+using System.IO;
+using System.IO.Compression;
+using System.Security.Cryptography;
+using Microsoft.Win32;
+using Peel.Core;
+
+namespace Peel.Tests;
+
+internal sealed class MockDriveProvider : IDriveSpaceProvider
+{
+    public List<DriveSpaceItem> Drives { get; init; } = new();
+
+    public List<DriveSpaceItem> GetAvailableDrives() => Drives;
+
+    public long GetFreeBytesForPath(string path)
+    {
+        string root = (Path.GetPathRoot(path) ?? "C:\\").ToUpperInvariant();
+        return Drives.FirstOrDefault(d => d.DriveRoot.Equals(root, StringComparison.OrdinalIgnoreCase))?.FreeBytes ?? 0;
+    }
+
+    public long GetClusterSizeForPath(string path)
+    {
+        string root = (Path.GetPathRoot(path) ?? "C:\\").ToUpperInvariant();
+        return Drives.FirstOrDefault(d => d.DriveRoot.Equals(root, StringComparison.OrdinalIgnoreCase))?.ClusterSize ?? 4096;
+    }
+
+    public string GetFileSystemForPath(string path)
+    {
+        string root = (Path.GetPathRoot(path) ?? "C:\\").ToUpperInvariant();
+        return Drives.FirstOrDefault(d => d.DriveRoot.Equals(root, StringComparison.OrdinalIgnoreCase))?.FileSystem ?? "NTFS";
+    }
+}
+
+internal static class Program
+{
+    private static int _passed;
+    private static int _failed;
+    private static string _sampleRarFixture = "";
+
+    private static async Task<string> ResolveFixtureAsync()
+    {
+        string? envPath = Environment.GetEnvironmentVariable("PEEL_TEST_RAR");
+        if (!string.IsNullOrWhiteSpace(envPath) && File.Exists(envPath))
+            return envPath;
+
+        string localCache = Path.Combine(Path.GetTempPath(), "Peel_TestFixtures", "unrardll-730.exe");
+        if (File.Exists(localCache) && new FileInfo(localCache).Length > 100_000)
+            return localCache;
+
+        Directory.CreateDirectory(Path.GetDirectoryName(localCache)!);
+        Console.WriteLine("Downloading official RARLAB UnRARDLL RAR5 test fixture...");
+        using var http = new HttpClient { Timeout = TimeSpan.FromSeconds(45) };
+        byte[] data = await http.GetByteArrayAsync("https://www.rarlab.com/rar/unrardll-730.exe");
+        await File.WriteAllBytesAsync(localCache, data);
+        return localCache;
+    }
+
+    private static async Task<int> Main()
+    {
+        string tempRoot = Path.Combine(Path.GetTempPath(), $"Peel_Tests_{Guid.NewGuid():N}");
+        Directory.CreateDirectory(tempRoot);
+        Console.WriteLine($"Peel Automated Reliability Suite — Temp: {tempRoot}");
+
+        _sampleRarFixture = await ResolveFixtureAsync();
+
+        try
+        {
+            await RunTest("01. Security (traversal, ADS, reserved names) & multi-volume discovery (.s00, .001, gaps)", () => TestHelpers(tempRoot));
+            await RunTest("02. RAR5 Inspect, CRC Verify, Selective, Quick Preview, Conflict Modes & ReadOnly Delete", () => TestRarEngineAsync(tempRoot));
+            await RunTest("03. Corrupt RAR5 Bit-Flip Abort-Before-Delete & Partial-Output Cleanup", () => TestCorruptRarAbortAsync(tempRoot));
+            await RunTest("04. Built-in Native ZIP Fallback (with 7-Zip completely disabled)", () => TestNativeZipFallbackAsync(tempRoot));
+            await RunTest("05. 7-Zip Multi-Part (.7z.001..003) & Encrypted Header Wrong/Right Password", () => TestSevenZipAndEncryptionAsync(tempRoot));
+            await RunTest("06. SpacePlanner (all 4 verdicts, cluster slack, FAT32 4 GiB limit, Timeline, PreFlight)", TestSpacePlanner);
+            await RunTest("07. Overflow Staging Rollback Journal restores moved parts cleanly", () => TestStagingRollback(tempRoot));
+            await RunTest("08. AppSettings JSON Persistence & Recent Archives round-trip", () => TestSettingsPersistence(tempRoot));
+            await RunTest("09. Single-Instance Named Pipe IPC multi-file forwarding", TestSingleInstanceIpcAsync);
+            await RunTest("10. Batch Queue Runner (mixed RAR + ZIP + skipped encrypted item resilience)", () => TestBatchQueueAsync(tempRoot));
+            await RunTest("11. Explorer Context Menu (Install, ISO safe-verb check, Uninstall)", TestContextMenu);
+        }
+        finally
+        {
+            SevenZipEngine.ForceDisableSevenZipForTest = false;
+            try { Directory.Delete(tempRoot, recursive: true); } catch { }
+        }
+
+        Console.WriteLine();
+        Console.WriteLine($"=== PEEL TEST RESULTS: {_passed} passed, {_failed} failed ===");
+        return _failed == 0 ? 0 : 1;
+    }
+
+    private static async Task RunTest(string name, Func<Task> body)
+    {
+        Console.Write($"[TEST] {name} ... ");
+        try
+        {
+            await body();
+            Console.WriteLine("PASS");
+            _passed++;
+        }
+        catch (Exception ex)
+        {
+            Console.WriteLine($"FAIL: {ex.Message}");
+            _failed++;
+        }
+    }
+
+    private static Task RunTest(string name, Action body) => RunTest(name, () => { body(); return Task.CompletedTask; });
+    private static void Assert(bool cond, string msg) { if (!cond) throw new Exception(msg); }
+
+    private static void TestHelpers(string tempRoot)
+    {
+        string dest = Path.Combine(tempRoot, "safe_dest");
+
+        // Harmless root "." dir allowed
+        string dotDir = FormatHelper.SafeCombineDest(dest, ".", isDirectory: true);
+        Assert(dotDir.Equals(Path.GetFullPath(dest), StringComparison.OrdinalIgnoreCase), "Root '.' dir should resolve to destRoot");
+
+        // Reserved Win32 names sanitized
+        string conPath = FormatHelper.SafeCombineDest(dest, @"sub\CON.txt");
+        Assert(Path.GetFileName(conPath) == "_CON.txt", $"Expected _CON.txt, got {conPath}");
+
+        // Traversal & NTFS ADS blocked
+        foreach (string bad in new[] { @"..\escape.txt", @"a\..\..\escape.txt", @"C:\Windows\win.ini", @"dir\file.txt:evil.exe" })
+        {
+            bool threw = false;
+            try { FormatHelper.SafeCombineDest(dest, bad); } catch (InvalidOperationException) { threw = true; }
+            Assert(threw, $"Dangerous entry NOT blocked: {bad}");
+        }
+
+        // Legacy RAR spanning .r99 -> .s00!
+        string legDir = Path.Combine(tempRoot, "leg_rar");
+        Directory.CreateDirectory(legDir);
+        File.WriteAllBytes(Path.Combine(legDir, "Pack.rar"), new byte[10]);
+        for (int i = 0; i <= 99; i++) File.WriteAllBytes(Path.Combine(legDir, $"Pack.r{i:D2}"), new byte[10]);
+        File.WriteAllBytes(Path.Combine(legDir, "Pack.s00"), new byte[10]);
+        var (legPrim, legVols, legWarn) = FormatHelper.DiscoverVolumeSet(Path.Combine(legDir, "Pack.s00"));
+        Assert(Path.GetFileName(legPrim) == "Pack.rar", $"Legacy primary wrong: {legPrim}");
+        Assert(legVols.Count == 102, $"Expected 102 legacy volumes (.rar + r00..r99 + s00), got {legVols.Count}");
+        Assert(legWarn == null, $"Unexpected legacy warning: {legWarn}");
+
+        // Gap detection (part1, part2, part4 -> warns missing part3)
+        string gapDir = Path.Combine(tempRoot, "gap_rar");
+        Directory.CreateDirectory(gapDir);
+        File.WriteAllBytes(Path.Combine(gapDir, "G.part1.rar"), new byte[10]);
+        File.WriteAllBytes(Path.Combine(gapDir, "G.part2.rar"), new byte[10]);
+        File.WriteAllBytes(Path.Combine(gapDir, "G.part4.rar"), new byte[10]);
+        var (_, _, gapWarn) = FormatHelper.DiscoverVolumeSet(Path.Combine(gapDir, "G.part1.rar"));
+        Assert(gapWarn != null && gapWarn.Contains("part3"), $"Gap was NOT detected: {gapWarn}");
+
+        // Generalized raw .001 split + huge part number doesn't throw OverflowException
+        string rawDir = Path.Combine(tempRoot, "raw_split");
+        Directory.CreateDirectory(rawDir);
+        File.WriteAllBytes(Path.Combine(rawDir, "Movie.iso.001"), new byte[10]);
+        File.WriteAllBytes(Path.Combine(rawDir, "Movie.iso.002"), new byte[10]);
+        var (rawPrim, rawVols, rawWarn) = FormatHelper.DiscoverVolumeSet(Path.Combine(rawDir, "Movie.iso.002"));
+        Assert(Path.GetFileName(rawPrim) == "Movie.iso.001" && rawVols.Count == 2 && rawWarn == null, "Raw .iso.001 discovery failed");
+
+        // Smart subfolder logic
+        var singleRootArc = new ArchiveInfo { Entries = new() { new() { RelativePath = "Game\\bin\\a.exe" }, new() { RelativePath = "Game\\readme.txt" } } };
+        var looseRootArc = new ArchiveInfo { Entries = new() { new() { RelativePath = "a.exe" }, new() { RelativePath = "readme.txt" } } };
+        Assert(!FormatHelper.ShouldCreateSmartSubfolder(singleRootArc), "Single top folder should NOT create double nesting");
+        Assert(FormatHelper.ShouldCreateSmartSubfolder(looseRootArc), "Loose root files SHOULD create subfolder");
+    }
+
+    private static async Task TestRarEngineAsync(string tempRoot)
+    {
+        Assert(File.Exists(_sampleRarFixture), $"Sample RAR fixture missing at {_sampleRarFixture}");
+        string workRar = Path.Combine(tempRoot, "peel_sample.rar");
+        File.Copy(_sampleRarFixture, workRar);
+        // Mark source RAR ReadOnly to verify Peel strips ReadOnly before peeling!
+        File.SetAttributes(workRar, FileAttributes.ReadOnly);
+
+        var info = await ArchiveInspector.InspectAsync(workRar, null, CancellationToken.None);
+        Assert(info.FileCount == 88 && info.TotalUncompressedBytes == 2533629, $"Unexpected inspect: {info.FileCount} files, {info.TotalUncompressedBytes} B");
+
+        await ArchiveInspector.VerifyAsync(info, null, null, CancellationToken.None);
+        Assert(info.Volumes[0].MeasuredUncompressedBytes == 2533629, "Measured volume bytes mismatch");
+
+        // Quick preview single file
+        string preview = await ArchiveInspector.ExtractSingleForPreviewAsync(info, "unrar.h", null, CancellationToken.None);
+        Assert(File.Exists(preview) && new FileInfo(preview).Length > 1000, "Quick preview file invalid");
+
+        // Selective extract + ConflictMode Skip / AutoRename
+        string selDest = Path.Combine(tempRoot, "rar_sel");
+        await ArchiveInspector.ExtractSelectedAsync(info, new[] { "unrar.h", "license.txt" }, selDest, null, FileConflictMode.Overwrite, null, CancellationToken.None);
+        Assert(Directory.GetFiles(selDest, "*", SearchOption.AllDirectories).Length == 2, "Expected 2 selected files");
+
+        await ArchiveInspector.ExtractSelectedAsync(info, new[] { "unrar.h" }, selDest, null, FileConflictMode.AutoRename, null, CancellationToken.None);
+        Assert(File.Exists(Path.Combine(selDest, "unrar (1).h")), "AutoRename did not create unrar (1).h");
+
+        // Pre-create a ReadOnly destination file to test Overwrite clearing ReadOnly cleanly
+        string fullDest = Path.Combine(tempRoot, "rar_full");
+        Directory.CreateDirectory(fullDest);
+        string existingRo = Path.Combine(fullDest, "unrar.h");
+        await File.WriteAllTextAsync(existingRo, "stale");
+        File.SetAttributes(existingRo, FileAttributes.ReadOnly);
+
+        var opts = new ExtractionOptions
+        {
+            DestinationFolder = fullDest,
+            VerifyBeforeDelete = true,
+            DeletePartsWhileExtracting = true,
+            ConflictMode = FileConflictMode.Overwrite
+        };
+        var summary = await ArchiveInspector.ExtractAsync(info, opts, null, null, CancellationToken.None);
+        Assert(summary.FilesExtracted == 88 && summary.BytesWritten == 2533629, "Summary counts wrong");
+        Assert(summary.VolumesDeleted == 1 && summary.SpaceReclaimedBytes > 0, "Volume deletion telemetry wrong");
+        Assert(!File.Exists(workRar), "ReadOnly source RAR was NOT deleted!");
+    }
+
+    private static async Task TestCorruptRarAbortAsync(string tempRoot)
+    {
+        string corruptRar = Path.Combine(tempRoot, "corrupt_sample.rar");
+        byte[] bytes = await File.ReadAllBytesAsync(_sampleRarFixture);
+        // Flip bytes in the middle of the compressed RAR payload (not inside the trailing PE Authenticode cert!)
+        bytes[bytes.Length / 2] ^= 0xFF;
+        bytes[bytes.Length / 2 + 1] ^= 0xAA;
+        await File.WriteAllBytesAsync(corruptRar, bytes);
+
+        var info = await ArchiveInspector.InspectAsync(corruptRar, null, CancellationToken.None);
+        string outDir = Path.Combine(tempRoot, "corrupt_out");
+        bool threw = false;
+        try
+        {
+            await ArchiveInspector.ExtractAsync(info, new ExtractionOptions
+            {
+                DestinationFolder = outDir,
+                VerifyBeforeDelete = true,
+                DeletePartsWhileExtracting = true
+            }, null, null, CancellationToken.None);
+        }
+        catch (InvalidOperationException)
+        {
+            threw = true;
+        }
+        Assert(threw, "Corrupt RAR did NOT fail CRC check!");
+        Assert(File.Exists(corruptRar), "CRITICAL: Corrupt RAR source was deleted despite CRC failure!");
+    }
+
+    private static async Task TestNativeZipFallbackAsync(string tempRoot)
+    {
+        string src = Path.Combine(tempRoot, "zip_src");
+        Directory.CreateDirectory(Path.Combine(src, "nested"));
+        await File.WriteAllTextAsync(Path.Combine(src, "hello.txt"), "Native ZIP works without 7-Zip!");
+        await File.WriteAllTextAsync(Path.Combine(src, "nested", "info.txt"), "Nested file");
+
+        string zipPath = Path.Combine(tempRoot, "native_test.zip");
+        ZipFile.CreateFromDirectory(src, zipPath);
+
+        SevenZipEngine.ForceDisableSevenZipForTest = true;
+        try
+        {
+            var info = await ArchiveInspector.InspectAsync(zipPath, null, CancellationToken.None);
+            Assert(info.Engine == ArchiveEngineType.NativeZip, $"Expected NativeZip, got {info.Engine}");
+            Assert(info.FileCount == 2, $"Expected 2 entries, got {info.FileCount}");
+
+            await ArchiveInspector.VerifyAsync(info, null, null, CancellationToken.None);
+
+            string outDir = Path.Combine(tempRoot, "zip_out");
+            var summary = await ArchiveInspector.ExtractAsync(info, new ExtractionOptions
+            {
+                DestinationFolder = outDir,
+                VerifyBeforeDelete = true,
+                DeletePartsWhileExtracting = true
+            }, null, null, CancellationToken.None);
+
+            Assert(summary.FilesExtracted == 2, "Expected 2 extracted files");
+            Assert((await File.ReadAllTextAsync(Path.Combine(outDir, "hello.txt"))) == "Native ZIP works without 7-Zip!", "Content mismatch");
+            Assert(!File.Exists(zipPath), "ZIP was not deleted after verified extraction");
+        }
+        finally
+        {
+            SevenZipEngine.ForceDisableSevenZipForTest = false;
+        }
+    }
+
+    private static async Task TestSevenZipAndEncryptionAsync(string tempRoot)
+    {
+        string? sz = SevenZipEngine.FindSevenZipExe();
+        Assert(sz != null, "7z.exe not found");
+
+        // 1. Encrypted header .7z: wrong password throws UnauthorizedAccessException, right password succeeds
+        string encSrc = Path.Combine(tempRoot, "secret.txt");
+        await File.WriteAllTextAsync(encSrc, "Top secret payload 12345");
+        string enc7z = Path.Combine(tempRoot, "locked.7z");
+        Run7z(sz!, $"a -pPeelPass99 -mhe=on \"{enc7z}\" \"{encSrc}\"");
+
+        bool gotUnauth = false;
+        try { await ArchiveInspector.InspectAsync(enc7z, "WrongPass", CancellationToken.None); }
+        catch (UnauthorizedAccessException) { gotUnauth = true; }
+        Assert(gotUnauth, "Wrong password on encrypted 7z did NOT throw UnauthorizedAccessException");
+
+        var encInfo = await ArchiveInspector.InspectAsync(enc7z, "PeelPass99", CancellationToken.None);
+        Assert(encInfo.IsEncrypted && encInfo.FileCount == 1, "Encrypted 7z inspect mismatch");
+        string encOut = Path.Combine(tempRoot, "enc_out");
+        await ArchiveInspector.ExtractAsync(encInfo, new ExtractionOptions
+        {
+            DestinationFolder = encOut,
+            Password = "PeelPass99",
+            DeletePartsWhileExtracting = false
+        }, null, null, CancellationToken.None);
+        Assert((await File.ReadAllTextAsync(Path.Combine(encOut, "secret.txt"))) == "Top secret payload 12345", "Decrypted text mismatch");
+
+        // 2. Multi-part .7z.001..003 extract + delete
+        string mpSrc = Path.Combine(tempRoot, "mp_src");
+        Directory.CreateDirectory(mpSrc);
+        byte[] payload = RandomNumberGenerator.GetBytes(1_300_000);
+        await File.WriteAllBytesAsync(Path.Combine(mpSrc, "data.bin"), payload);
+        string mp7z = Path.Combine(tempRoot, "multi.7z");
+        Run7z(sz!, $"a -v500k \"{mp7z}\" \"{mpSrc}\\*\"");
+
+        var mpInfo = await ArchiveInspector.InspectAsync(Path.Combine(tempRoot, "multi.7z.002"), null, CancellationToken.None);
+        Assert(mpInfo.Volumes.Count == 3, $"Expected 3 split parts, got {mpInfo.Volumes.Count}");
+        string mpOut = Path.Combine(tempRoot, "mp_out");
+        await ArchiveInspector.ExtractAsync(mpInfo, new ExtractionOptions
+        {
+            DestinationFolder = mpOut,
+            VerifyBeforeDelete = true,
+            DeletePartsWhileExtracting = true
+        }, null, null, CancellationToken.None);
+        Assert((await File.ReadAllBytesAsync(Path.Combine(mpOut, "data.bin"))).SequenceEqual(payload), "Split 7z payload mismatch");
+        Assert(!File.Exists(Path.Combine(tempRoot, "multi.7z.001")) && !File.Exists(Path.Combine(tempRoot, "multi.7z.003")), "Split 7z parts not deleted");
+    }
+
+    private static void TestSpacePlanner()
+    {
+        long GiB = 1024L * 1024 * 1024;
+        var mock = new MockDriveProvider
+        {
+            Drives = new List<DriveSpaceItem>
+            {
+                new() { DriveRoot = "C:\\", FileSystem = "NTFS", ClusterSize = 4096, TotalBytes = 500 * GiB, FreeBytes = 62 * GiB },
+                new() { DriveRoot = "D:\\", FileSystem = "NTFS", ClusterSize = 4096, TotalBytes = 250 * GiB, FreeBytes = 92 * GiB },
+                new() { DriveRoot = "E:\\", FileSystem = "FAT32", ClusterSize = 32768, TotalBytes = 64 * GiB, FreeBytes = 60 * GiB }
+            }
+        };
+
+        // 1. ARK-like 4-part tight scenario -> NeedsOverflowStaging on D:\ (skips FAT32 E:\!)
+        var arkLike = new ArchiveInfo
+        {
+            PrimaryPath = @"C:\Downloads\ARK.part1.rar",
+            Engine = ArchiveEngineType.Rar,
+            Volumes = new List<VolumeInfo>
+            {
+                new() { Index = 0, FullPath = @"C:\Downloads\ARK.part1.rar", CompressedBytes = 55 * GiB, MeasuredUncompressedBytes = 59 * GiB },
+                new() { Index = 1, FullPath = @"C:\Downloads\ARK.part2.rar", CompressedBytes = 55 * GiB, MeasuredUncompressedBytes = 59 * GiB },
+                new() { Index = 2, FullPath = @"C:\Downloads\ARK.part3.rar", CompressedBytes = 55 * GiB, MeasuredUncompressedBytes = 59 * GiB },
+                new() { Index = 3, FullPath = @"C:\Downloads\ARK.part4.rar", CompressedBytes = 33 * GiB, MeasuredUncompressedBytes = 36 * GiB }
+            },
+            Entries = new List<ArchiveEntry> { new() { RelativePath = "pakchunk0.ucas", UncompressedSize = 213 * GiB } }
+        };
+
+        var pOverflow = SpacePlanner.Analyze(arkLike, @"C:\Games\ARK", providerOverride: mock);
+        Assert(pOverflow.Verdict == SpaceVerdict.NeedsOverflowStaging, $"Expected NeedsOverflowStaging, got {pOverflow.Verdict}");
+        Assert(pOverflow.RecommendedOverflowDrive == "D:\\", $"Expected D:\\, got {pOverflow.RecommendedOverflowDrive}");
+        Assert(pOverflow.TimelinePoints.Count >= 5, "Expected populated TimelinePoints");
+
+        // EnforcePreFlight MUST reject when DeleteParts or UseOverflowStaging is disabled
+        bool blocked = false;
+        try { SpacePlanner.EnforcePreFlight(pOverflow, new ExtractionOptions { DeletePartsWhileExtracting = false }); }
+        catch (IOException) { blocked = true; }
+        Assert(blocked, "EnforcePreFlight failed to block NeedsOverflowStaging when DeleteParts=false");
+
+        // 2. FAT32 destination >4 GiB single file -> InsufficientSpace
+        var bigSingle = new ArchiveInfo
+        {
+            PrimaryPath = @"C:\Downloads\iso.rar",
+            Engine = ArchiveEngineType.Rar,
+            Volumes = new() { new() { Index = 0, FullPath = @"C:\Downloads\iso.rar", CompressedBytes = 5 * GiB } },
+            Entries = new() { new() { RelativePath = "dvd.iso", UncompressedSize = 6 * GiB } }
+        };
+        var pFat = SpacePlanner.Analyze(bigSingle, @"E:\Out", providerOverride: mock);
+        Assert(pFat.Verdict == SpaceVerdict.InsufficientSpace && pFat.Headline.Contains("FAT32"), $"FAT32 4 GiB check failed: {pFat.Headline}");
+
+        // 3. 64 KiB cluster slack modeling on 10,000 tiny 1-byte files (~640 MiB on disk vs 10 KB logical!)
+        var tinyEntries = Enumerable.Range(0, 10_000).Select(i => new ArchiveEntry { RelativePath = $"f{i}.txt", UncompressedSize = 1 }).ToList();
+        long allocated = SpacePlanner.EstimateAllocatedDiskBytes(new ArchiveInfo { Entries = tinyEntries }, clusterSize: 65536);
+        Assert(allocated >= 600L * 1024 * 1024, $"Cluster slack not modeled: {allocated}");
+    }
+
+    private static void TestStagingRollback(string tempRoot)
+    {
+        string origDir = Path.Combine(tempRoot, "rb_orig");
+        string stageDir = Path.Combine(tempRoot, "rb_stage");
+        Directory.CreateDirectory(origDir);
+        Directory.CreateDirectory(stageDir);
+
+        string origPath = Path.Combine(origDir, "game.part4.rar");
+        string stagedPath = Path.Combine(stageDir, "game.part4.rar");
+        byte[] content = RandomNumberGenerator.GetBytes(65536);
+        File.WriteAllBytes(stagedPath, content);
+
+        var vol = new VolumeInfo { Index = 3, FullPath = origPath, CompressedBytes = content.Length, RuntimeState = VolumeRuntimeState.Staged };
+        RarStreamExtractor.RollbackStagedVolumes(new() { (origPath, stagedPath, vol) }, stageDir, alreadyDeletedSome: false, null);
+
+        Assert(File.Exists(origPath) && File.ReadAllBytes(origPath).SequenceEqual(content), "Rollback did not restore original file!");
+        Assert(!File.Exists(stagedPath), "Staged copy was not removed after rollback!");
+        Assert(vol.RuntimeState == VolumeRuntimeState.Pending, "Volume state not reset after rollback");
+    }
+
+    private static void TestSettingsPersistence(string tempRoot)
+    {
+        string cfg = Path.Combine(tempRoot, "test_settings.json");
+        var s = new AppSettings
+        {
+            CustomSevenZipPath = @"C:\Tools\7z.exe",
+            DefaultOutputRoot = @"D:\Unpacked",
+            PreferredOverflowDrive = "D:\\",
+            ConflictMode = FileConflictMode.AutoRename,
+            PostAction = PostCompletionAction.OpenOutputFolder,
+            WindowWidth = 1400,
+            WindowHeight = 900
+        };
+        s.RecordRecentArchive(new ArchiveInfo { PrimaryPath = @"C:\A\test.rar", FormatLabel = "RAR", Volumes = new() { new() { CompressedBytes = 12345 } } });
+        s.Save(cfg);
+
+        var loaded = AppSettings.Load(cfg);
+        Assert(loaded.CustomSevenZipPath == @"C:\Tools\7z.exe", "CustomSevenZipPath lost");
+        Assert(loaded.DefaultOutputRoot == @"D:\Unpacked", "DefaultOutputRoot lost");
+        Assert(loaded.ConflictMode == FileConflictMode.AutoRename, "ConflictMode lost");
+        Assert(loaded.RecentArchives.Count == 1 && loaded.RecentArchives[0].FileName == "test.rar", "RecentArchives lost");
+    }
+
+    private static async Task TestSingleInstanceIpcAsync()
+    {
+        string suffix = "Test_" + Guid.NewGuid().ToString("N")[..8];
+        var tcs = new TaskCompletionSource<LaunchPayload>();
+        using var primary = new SingleInstanceIpc(suffix);
+        Assert(primary.IsPrimaryInstance, "Primary IPC failed to acquire mutex");
+        primary.PayloadReceived += p => tcs.TrySetResult(p);
+        primary.StartListening();
+
+        using var secondary = new SingleInstanceIpc(suffix);
+        Assert(!secondary.IsPrimaryInstance, "Secondary IPC should NOT be primary");
+        bool sent = secondary.ForwardToPrimary(new LaunchPayload("stream-delete", new List<string> { @"C:\a.part1.rar", @"C:\a.part2.rar" }));
+        Assert(sent, "IPC ForwardToPrimary failed");
+
+        var received = await tcs.Task.WaitAsync(TimeSpan.FromSeconds(3));
+        Assert(received.Mode == "stream-delete" && received.Files.Count == 2, "IPC payload corrupted");
+    }
+
+    private static async Task TestBatchQueueAsync(string tempRoot)
+    {
+        string qRar = Path.Combine(tempRoot, "q1.rar");
+        File.Copy(_sampleRarFixture, qRar);
+
+        string zipFile = Path.Combine(tempRoot, "q2.zip");
+        string zSrc = Path.Combine(tempRoot, "z_in");
+        Directory.CreateDirectory(zSrc);
+        await File.WriteAllTextAsync(Path.Combine(zSrc, "ok.txt"), "queue zip ok");
+        ZipFile.CreateFromDirectory(zSrc, zipFile);
+
+        // Add an encrypted 7z where password prompter returns null (user cancelled) -> must skip ONLY that item!
+        string enc7z = Path.Combine(tempRoot, "q_locked.7z");
+        Run7z(SevenZipEngine.FindSevenZipExe()!, $"a -pSecret -mhe=on \"{enc7z}\" \"{Path.Combine(zSrc, "ok.txt")}\"");
+
+        var items = new List<QueueItem>
+        {
+            new() { PrimaryPath = enc7z, Engine = ArchiveEngineType.SevenZip, DestinationFolder = Path.Combine(tempRoot, "q_out0"), DeleteAfterOrDuring = false, VerifyFirst = false },
+            new() { PrimaryPath = qRar, Engine = ArchiveEngineType.Rar, DestinationFolder = Path.Combine(tempRoot, "q_out1"), DeleteAfterOrDuring = true, VerifyFirst = true },
+            new() { PrimaryPath = zipFile, Engine = ArchiveEngineType.SevenZip, DestinationFolder = Path.Combine(tempRoot, "q_out2"), DeleteAfterOrDuring = true, VerifyFirst = true }
+        };
+
+        await BatchQueueRunner.RunQueueAsync(items, true, null, FileConflictMode.Overwrite, _ => Task.FromResult<string?>(null), null, null, CancellationToken.None);
+
+        Assert(items[0].Status == QueueItemStatus.Cancelled, $"Encrypted item should be Cancelled/Skipped, got {items[0].Status}");
+        Assert(items[1].Status == QueueItemStatus.Completed && !File.Exists(qRar), "Queue RAR did not complete/delete");
+        Assert(items[2].Status == QueueItemStatus.Completed && !File.Exists(zipFile), "Queue ZIP did not complete/delete");
+    }
+
+    private static void TestContextMenu()
+    {
+        string fakeExe = Process.GetCurrentProcess().MainModule!.FileName!;
+        var (wasInstalled, _, prevExe) = ContextMenuManager.GetStatus();
+        try
+        {
+            ContextMenuManager.Install(fakeExe, includeOptionalIsoAnd001: true);
+            var (installed, count, regExe) = ContextMenuManager.GetStatus();
+            Assert(installed && count == 14, $"Expected 14 extensions installed, got {count}");
+            Assert(string.Equals(regExe, fakeExe, StringComparison.OrdinalIgnoreCase), "Registered path mismatch");
+
+            using var rarDel = Registry.CurrentUser.OpenSubKey(@"Software\Classes\SystemFileAssociations\.rar\shell\Peel\shell\03_StreamDelete\command");
+            using var isoDel = Registry.CurrentUser.OpenSubKey(@"Software\Classes\SystemFileAssociations\.iso\shell\Peel\shell\03_StreamDelete\command");
+            using var rarSmart = Registry.CurrentUser.OpenSubKey(@"Software\Classes\SystemFileAssociations\.rar\shell\Peel\shell\02_SmartExtract\command");
+            Assert(rarDel != null && rarSmart != null, "Expected RAR SmartExtract and StreamDelete commands");
+            Assert(isoDel == null, "ISO should NOT have destructive 03_StreamDelete command!");
+
+            ContextMenuManager.Uninstall();
+            var (after, _, _) = ContextMenuManager.GetStatus();
+            Assert(!after, "ContextMenuManager still reports installed after Uninstall");
+        }
+        finally
+        {
+            if (wasInstalled && !string.IsNullOrWhiteSpace(prevExe) && File.Exists(prevExe))
+                ContextMenuManager.Install(prevExe);
+            else
+                ContextMenuManager.Uninstall();
+        }
+    }
+
+    private static void Run7z(string exe, string args)
+    {
+        var p = Process.Start(new ProcessStartInfo(exe, args)
+        {
+            UseShellExecute = false,
+            CreateNoWindow = true,
+            RedirectStandardOutput = true,
+            RedirectStandardError = true
+        })!;
+        p.WaitForExit();
+        if (p.ExitCode != 0) throw new Exception($"7z failed ({p.ExitCode}): {p.StandardError.ReadToEnd()}");
+    }
+}

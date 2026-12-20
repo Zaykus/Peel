@@ -1,0 +1,23 @@
+# .NET / Build outputs
+bin/
+obj/
+dist/
+dist-selfcontained/
+publish/
+artifacts/
+
+# IDE / User files
+.vs/
+.idea/
+*.user
+*.suo
+*.userosscache
+*.sln.docstates
+*.DotSettings.user
+
+# Local runtime & settings
+Peel.settings.json
+*.log
+*.tmp
+Thumbs.db
+Desktop.ini

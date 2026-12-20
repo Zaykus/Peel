@@ -1,0 +1,49 @@
+name: CI Build & Tests
+
+on:
+  push:
+    branches: [ main ]
+  pull_request:
+    branches: [ main ]
+  workflow_dispatch:
+
+jobs:
+  build-and-test:
+    name: Build & Test (Windows x64)
+    runs-on: windows-latest
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup .NET 8 SDK
+        uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: '8.0.x'
+
+      - name: Restore dependencies
+        shell: pwsh
+        run: dotnet restore Peel.csproj
+
+      - name: Build Release
+        shell: pwsh
+        run: dotnet build Peel.csproj -c Release --no-restore
+
+      - name: Run Automated Reliability & Safety Tests (11 tests)
+        shell: pwsh
+        run: dotnet run --project Tests\Peel.Tests\Peel.Tests.csproj -c Release
+
+      - name: Publish Slim Single-File Executable
+        shell: pwsh
+        run: |
+          dotnet publish Peel.csproj -c Release -r win-x64 `
+            --self-contained false `
+            -p:PublishSingleFile=true `
+            -o artifacts/slim
+
+      - name: Upload CI Build Artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: Peel-ci-win-x64
+          path: artifacts/slim/Peel.exe
+          retention-days: 14

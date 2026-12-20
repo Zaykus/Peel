@@ -1,0 +1,164 @@
+name: Build & Publish Release
+
+on:
+  push:
+    tags:
+      - 'v*'
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: 'Release tag to publish (e.g. v2.0.0)'
+        required: true
+        default: 'v2.0.0'
+      prerelease:
+        description: 'Mark as pre-release'
+        required: false
+        type: boolean
+        default: false
+
+permissions:
+  contents: write
+
+jobs:
+  release:
+    name: Build, Test & Release (Windows x64)
+    runs-on: windows-latest
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Setup .NET 8 SDK
+        uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: '8.0.x'
+
+      - name: Resolve Release Tag & Version
+        id: meta
+        shell: pwsh
+        run: |
+          if ("${{ github.event_name }}" -eq "workflow_dispatch") {
+            $tag = "${{ inputs.tag }}".Trim()
+          } else {
+            $tag = "${{ github.ref_name }}".Trim()
+          }
+          if (-not $tag.StartsWith("v")) { $tag = "v$tag" }
+          $ver = $tag.TrimStart("v")
+          $baseVer = ($ver -split '-')[0]
+          $parts = $baseVer.Split('.')
+          while ($parts.Count -lt 3) { $parts += '0' }
+          $fileVer = "$($parts[0]).$($parts[1]).$($parts[2]).0"
+
+          "tag=$tag" | Out-File -FilePath $env:GITHUB_OUTPUT -Append
+          "version=$ver" | Out-File -FilePath $env:GITHUB_OUTPUT -Append
+          "file_version=$fileVer" | Out-File -FilePath $env:GITHUB_OUTPUT -Append
+          Write-Host "Resolved Tag=$tag Version=$ver FileVersion=$fileVer"
+
+      - name: Run Automated Reliability & Safety Test Suite
+        shell: pwsh
+        run: dotnet run --project Tests\Peel.Tests\Peel.Tests.csproj -c Release
+
+      - name: Publish Slim Single-File Portable EXE (.NET 8 Runtime)
+        shell: pwsh
+        run: |
+          dotnet publish Peel.csproj -c Release -r win-x64 `
+            --self-contained false `
+            -p:PublishSingleFile=true `
+            -p:Version=${{ steps.meta.outputs.version }} `
+            -p:FileVersion=${{ steps.meta.outputs.file_version }} `
+            -o release-build/slim
+
+      - name: Publish Standalone Self-Contained EXE (Zero Prerequisites)
+        shell: pwsh
+        run: |
+          dotnet publish Peel.csproj -c Release -r win-x64 `
+            --self-contained true `
+            -p:PublishSingleFile=true `
+            -p:EnableCompressionInSingleFile=true `
+            -p:IncludeNativeLibrariesForSelfExtract=true `
+            -p:Version=${{ steps.meta.outputs.version }} `
+            -p:FileVersion=${{ steps.meta.outputs.file_version }} `
+            -o release-build/standalone
+
+      - name: Prepare Release Assets & SHA-256 Checksums
+        shell: pwsh
+        run: |
+          $tag = "${{ steps.meta.outputs.tag }}"
+          New-Item -ItemType Directory -Force -Path release-assets | Out-Null
+
+          $slimName = "Peel-$tag-win-x64.exe"
+          $standaloneName = "Peel-$tag-win-x64-standalone.exe"
+
+          Copy-Item "release-build/slim/Peel.exe" "release-assets/$slimName"
+          Copy-Item "release-build/standalone/Peel.exe" "release-assets/$standaloneName"
+
+          $slimHash = (Get-FileHash "release-assets/$slimName" -Algorithm SHA256).Hash.ToLowerInvariant()
+          $standaloneHash = (Get-FileHash "release-assets/$standaloneName" -Algorithm SHA256).Hash.ToLowerInvariant()
+
+          $slimSize = "{0:N1} KB" -f ((Get-Item "release-assets/$slimName").Length / 1KB)
+          $standaloneSize = "{0:N1} MB" -f ((Get-Item "release-assets/$standaloneName").Length / 1MB)
+
+          @(
+            "$slimHash  $slimName"
+            "$standaloneHash  $standaloneName"
+          ) | Set-Content -Path "release-assets/SHA256SUMS.txt" -Encoding UTF8
+
+          # Extract structured release notes for this tag from CHANGELOG.md
+          $changelog = Get-Content -Path "CHANGELOG.md" -Raw -Encoding UTF8
+          $escapedTag = [regex]::Escape($tag)
+          $pattern = "(?ms)^## \[$escapedTag\][^\r\n]*\r?\n(.*?)(?=^## \[|\z)"
+          $match = [regex]::Match($changelog, $pattern)
+          if ($match.Success) {
+            $bodyNotes = $match.Groups[1].Value.Trim()
+          } else {
+            $bodyNotes = "Automated release build for **$tag**. See commit history for full details."
+          }
+
+          $downloadsSection = @"
+## Downloads & Verification
+
+| File | Size | Requirements | SHA-256 |
+|---|---|---|---|
+| ``$slimName`` | $slimSize | Windows 10/11 x64 + .NET 8 Desktop Runtime | ``$slimHash`` |
+| ``$standaloneName`` | $standaloneSize | **Zero prerequisites** (self-contained Windows x64) | ``$standaloneHash`` |
+| ``SHA256SUMS.txt`` | — | Checksum manifest for both builds | — |
+
+> Both executables bundle RARLAB's official EV-signed ``UnRAR64.dll`` and Peel's built-in ``.zip`` engine. 7-Zip is auto-detected for ``.7z``, ``.tar``, ``.gz``, ``.bz2``, ``.xz``, ``.iso``, ``.cab``, and ``.wim`` archives.
+
+---
+
+$bodyNotes
+"@
+          Set-Content -Path "release-notes.md" -Value $downloadsSection -Encoding UTF8
+          Write-Host "=== Generated release-notes.md ==="
+          Get-Content "release-notes.md"
+
+      - name: Publish GitHub Release
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          $tag = "${{ steps.meta.outputs.tag }}"
+          $isPre = "${{ inputs.prerelease }}" -eq "true" -or $tag -match "-"
+
+          $exists = $false
+          gh release view $tag *> $null
+          if ($LASTEXITCODE -eq 0) { $exists = $true }
+
+          $files = @(
+            "release-assets/Peel-$tag-win-x64.exe",
+            "release-assets/Peel-$tag-win-x64-standalone.exe",
+            "release-assets/SHA256SUMS.txt"
+          )
+
+          if ($exists) {
+            gh release upload $tag @files --clobber
+            gh release edit $tag --title "Peel $tag" --notes-file release-notes.md
+          } else {
+            $createArgs = @("release", "create", $tag) + $files + @("--title", "Peel $tag", "--notes-file", "release-notes.md")
+            if ($isPre) { $createArgs += "--prerelease" }
+            & gh @createArgs
+          }
+          if ($LASTEXITCODE -ne 0) { throw "gh release publish failed with exit code $LASTEXITCODE" }

@@ -1,0 +1,24 @@
+name: Feature Request
+description: Suggest a new tool, format workflow, theme, or UX improvement
+title: "[Feature]: "
+labels: ["enhancement"]
+body:
+  - type: textarea
+    id: problem
+    attributes:
+      label: Problem or Workflow Goal
+      placeholder: What task are you trying to accomplish or speed up?
+    validations:
+      required: true
+  - type: textarea
+    id: proposal
+    attributes:
+      label: Proposed Solution
+      placeholder: How should this feature work in Peel?
+    validations:
+      required: true
+  - type: textarea
+    id: context
+    attributes:
+      label: Additional Context / Examples
+      placeholder: Any references from other tools (7-Zip, WinRAR, Bandizip, RustyFiles, etc.) or mockups.

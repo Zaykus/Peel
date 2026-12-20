@@ -1,0 +1,47 @@
+name: Bug Report
+description: Report a crash, extraction issue, or UI bug in Peel
+title: "[Bug]: "
+labels: ["bug"]
+body:
+  - type: input
+    id: version
+    attributes:
+      label: Peel Version & Install Type
+      placeholder: "e.g. v2.4.0 (Windows Setup Installer / Portable Standalone / Portable Slim)"
+    validations:
+      required: true
+  - type: input
+    id: os
+    attributes:
+      label: Windows Version
+      placeholder: "e.g. Windows 11 24H2 x64 / Windows 10 22H2 x64"
+    validations:
+      required: true
+  - type: input
+    id: format
+    attributes:
+      label: Archive Format (if applicable)
+      placeholder: "e.g. Multi-part RAR5 (.part1..4.rar), .7z.001, .zip, .iso"
+  - type: textarea
+    id: steps
+    attributes:
+      label: Steps to Reproduce
+      placeholder: |
+        1. Open Peel and select ...
+        2. Enable / disable ...
+        3. Click Start ...
+    validations:
+      required: true
+  - type: textarea
+    id: expected
+    attributes:
+      label: Expected vs Actual Behavior
+      placeholder: Describe what you expected to happen and what happened instead.
+    validations:
+      required: true
+  - type: textarea
+    id: logs
+    attributes:
+      label: Activity Console Output (Ctrl+J) or Screenshots
+      description: Please remove any personal file paths or passwords before pasting.
+      render: text

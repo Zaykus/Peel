@@ -95,6 +95,10 @@ iscc installer\Peel.iss
 - **CI (`ci.yml`):** Automatically compiles and runs all 17 automated tests on every push and pull request to `main`.
 - **Auto-Release (`release.yml`):** Pushing any version tag (`git tag v2.4.0 && git push origin v2.4.0`) or triggering manually runs the full test suite, builds the **Inno Setup Windows Installer** plus slim & standalone portable `.exe` binaries, generates `SHA256SUMS.txt`, extracts the matching section from [CHANGELOG.md](CHANGELOG.md), and publishes the GitHub Release.
 
+## Contributing
+
+Contributions, bug reports, and pull requests are welcome! See **[CONTRIBUTING.md](CONTRIBUTING.md)** for setup steps, project layout, and safety guidelines.
+
 ## License & Third-Party Notices
 
 - **Peel** is licensed under the **GNU General Public License v3.0 (GPLv3)** with a Section 7 linking permission for `UnRAR64.dll` — see [LICENSE](LICENSE).
